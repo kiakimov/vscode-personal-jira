@@ -24,6 +24,9 @@ import { ProfileStore } from '../store/ProfileStore';
 /** Maximum number of undo steps per window. */
 const UNDO_LIMIT = 50;
 
+/** Interval for the start-up refresh check when the refresh timer is off. */
+const DEFAULT_REFRESH_MINUTES = 5;
+
 /** Extension state shared by the sidebar, the editor tab and the commands. */
 export class JiraPersonal implements vscode.Disposable {
   private sessionValue: Session | undefined;
@@ -45,7 +48,7 @@ export class JiraPersonal implements vscode.Disposable {
   constructor(
     private readonly auth: AuthService,
     private readonly storageRoot: string,
-    private readonly settings: () => { maxIssues: number }
+    private readonly settings: () => { maxIssues: number; refreshMinutes?: number }
   ) {
     // Another window may sign in, switch the account or sign out.
     this.authWatch = auth.onDidChange?.(() => this.checkSavedSession()) ?? (() => undefined);
@@ -127,8 +130,13 @@ export class JiraPersonal implements vscode.Disposable {
     });
   }
 
-  /** Opens the storage of a session's profile. Data of other profiles is not loaded. */
-  private async openProfile(session: Session): Promise<void> {
+  /**
+   * Opens the storage of a session's profile. Data of other profiles is not loaded.
+   *
+   * @param forceRefresh Refresh even if another window refreshed recently, for
+   *                     example after a new sign-in that replaced rejected credentials.
+   */
+  private async openProfile(session: Session, forceRefresh = false): Promise<void> {
     await this.closeProfile();
     const store = new ProfileStore(this.storageRoot, {
       siteUrl: session.connection.siteUrl,
@@ -150,7 +158,7 @@ export class JiraPersonal implements vscode.Disposable {
     );
     await vscode.commands.executeCommand('setContext', 'jiraPersonal.signedIn', true);
     this.fire();
-    void this.refresh(false);
+    void (forceRefresh ? this.refresh(false) : this.refreshIfDue());
   }
 
   private async closeProfile(): Promise<void> {
@@ -173,7 +181,7 @@ export class JiraPersonal implements vscode.Disposable {
     try {
       const session = await this.auth.signIn();
       if (session) {
-        await this.openProfile(session);
+        await this.openProfile(session, true);
         void vscode.window.showInformationMessage(
           `Jira Personal: Signed in as ${session.connection.displayName}.`
         );
@@ -214,7 +222,16 @@ export class JiraPersonal implements vscode.Disposable {
   }
 
   /**
-   * Refreshes Jira data.
+   * Refreshes Jira data unless another window refreshes now or did recently.
+   * Errors stay in the cache and show in the views of all windows.
+   */
+  async refreshIfDue(): Promise<void> {
+    const minutes = this.settings().refreshMinutes || DEFAULT_REFRESH_MINUTES;
+    await this.syncValue?.refreshIfDue(minutes * 60_000).catch(() => undefined);
+  }
+
+  /**
+   * Refreshes Jira data. Runs also while another window refreshes.
    *
    * @param notify Show errors as notifications.
    */

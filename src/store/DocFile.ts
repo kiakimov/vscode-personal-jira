@@ -128,7 +128,13 @@ export class DocFile<T extends Revisioned> {
    *
    * @returns The new document and the operation result.
    */
-  update<R>(operation: (doc: T) => R): Promise<{ doc: T; result: R }> {
+  update<R>(
+    operation: (doc: T) => R,
+    options: {
+      /** Return false to skip the write when the operation changed nothing. */
+      write?: (result: R) => boolean;
+    } = {}
+  ): Promise<{ doc: T; result: R }> {
     return this.enqueue(async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       let lost = false;
@@ -142,6 +148,9 @@ export class DocFile<T extends Revisioned> {
       try {
         const doc = await this.readDisk();
         const result = operation(doc);
+        if (options.write && !options.write(result)) {
+          return { doc, result };
+        }
         doc.revision += 1;
         const temporary = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
         await fs.writeFile(temporary, JSON.stringify(doc), 'utf8');

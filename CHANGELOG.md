@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Windows of one profile share automatic refreshes: the timer and the start-up refresh run in only one window per interval, so more windows do not send more Jira requests. Manual refreshes and JQL changes still refresh at once.
 - Open Jira and content links in the VS Code integrated browser beside the panel. VS Code versions that support it reuse one tab for the Jira site.
 - New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).
 - Start Jira Personal as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.

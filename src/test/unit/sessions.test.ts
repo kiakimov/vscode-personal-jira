@@ -102,3 +102,37 @@ describe('Move to… with issues from different lists (R10)', () => {
     app.store!.dispose();
   });
 });
+
+describe('Sign-in after rejected credentials (R2)', () => {
+  it('refreshes at once even though a failed attempt was recent', async () => {
+    const jira = new FakeJira([{ id: '1', key: 'A-1', summary: 's', assignee: 'acc-me' }]);
+    const session = () => ({
+      connection: {
+        siteUrl: 'https://example.atlassian.net',
+        email: 'me@example.com',
+        accountId: 'acc-me',
+        displayName: 'Me',
+      },
+      client: new JiraClient(jira.transport),
+    });
+    const auth = { restore: async () => session(), signIn: async () => session() };
+    (vscode.window as unknown as { showInformationMessage: unknown }).showInformationMessage =
+      vi.fn();
+    const app = new JiraPersonal(
+      auth as never,
+      mkdtempSync(path.join(tmpdir(), 'jira-personal-r2-')),
+      () => ({ maxIssues: 10, refreshMinutes: 0 })
+    );
+    jira.failures.push({ status: 401 });
+    await app.start();
+    await app.refreshIfDue();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(app.sync!.info.error).toMatch(/rejected/);
+
+    await app.signIn();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(app.sync!.info.error).toBeUndefined();
+    expect(app.builder()!.inboxIds()).toEqual(['1']);
+    app.store!.dispose();
+  });
+});

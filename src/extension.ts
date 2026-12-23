@@ -50,7 +50,7 @@ function settings() {
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const storageRoot = context.globalStorageUri.fsPath;
   const auth = new AuthService(context.secrets, storageRoot);
-  const app = new JiraPersonal(auth, storageRoot, () => ({ maxIssues: settings().maxIssues }));
+  const app = new JiraPersonal(auth, storageRoot, settings);
   const panel = new JiraPanel(context.extensionUri, app);
   const tree = new NavigationTree(app);
   const treeView = vscode.window.createTreeView('jiraPersonal.navigation', {
@@ -530,7 +530,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   });
 
-  // Refresh on a timer while a view is visible. Runs never overlap.
+  // Refresh on a timer while a view is visible. Runs never overlap, and only
+  // one window of the profile refreshes per interval.
   let timer: NodeJS.Timeout | undefined;
   const schedule = () => {
     if (timer) {
@@ -540,8 +541,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     timer =
       minutes > 0
         ? setInterval(() => {
-            if ((panel.visible || treeView.visible) && app.sync && !app.sync.busy) {
-              void app.refresh(false);
+            if (panel.visible || treeView.visible) {
+              void app.refreshIfDue();
             }
           }, minutes * 60_000)
         : undefined;

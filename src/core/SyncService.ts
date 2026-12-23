@@ -2,15 +2,24 @@
  * Refreshes the local Jira snapshot.
  *
  * Only one refresh runs at a time. A failed refresh keeps the last snapshot.
+ * Windows of one profile share automatic refreshes through a lease and the
+ * last attempt time in the cache, so only one window polls Jira per interval.
  * An issue missing from a JQL result is not treated as deleted: issues in
  * personal lists are read separately by ID.
  */
+import { randomUUID } from 'node:crypto';
 import { JiraError, type JiraClient } from '../jira/JiraClient';
 import { parseQuery } from '../jira/query';
 import type { IssueSnapshot, SyncInfo } from '../shared/types';
-import { markUnavailable, mergeIssues, type CachedQuery } from '../store/cache';
+import { markUnavailable, mergeIssues, type CacheDoc, type CachedQuery } from '../store/cache';
 import type { ProfileStore } from '../store/ProfileStore';
 import { ASSIGNED_QUERY, CollectionBuilder, smartQueryId } from './collections';
+
+/** How long a refresh lease blocks automatic refreshes of other windows. */
+const LEASE_MS = 2 * 60_000;
+
+/** Share of the interval after an attempt in which other windows skip their automatic refresh. */
+const RECENT_SHARE = 0.9;
 
 /** Result of a search in the "Search Jira" collection. */
 export interface SearchOutcome {
@@ -38,6 +47,8 @@ export class SyncService {
   private readonly listeners = new Set<(status: SyncInfo) => void>();
   private readonly authListeners = new Set<() => void>();
   private readonly now: () => Date;
+  /** Random lease owner ID of this window. */
+  private readonly owner = randomUUID();
 
   constructor(
     private readonly client: JiraClient,
@@ -45,8 +56,6 @@ export class SyncService {
     private readonly options: SyncOptions
   ) {
     this.now = options.now ?? (() => new Date());
-    const cache = store.cache.current;
-    this.status = { loading: false, lastSyncAt: cache.lastSyncAt, error: cache.lastError };
   }
 
   /** Current status. */
@@ -55,7 +64,7 @@ export class SyncService {
     return {
       ...this.status,
       lastSyncAt: cache.lastSyncAt,
-      error: this.status.loading ? undefined : cache.lastError,
+      error: this.status.loading ? undefined : (this.status.error ?? cache.lastError),
     };
   }
 
@@ -77,35 +86,104 @@ export class SyncService {
     this.listeners.forEach((listener) => listener(info));
   }
 
-  /** True while a refresh runs. */
-  get busy(): boolean {
-    return this.running !== undefined;
-  }
-
   /**
-   * Starts a refresh. While one runs, a second request queues exactly one
+   * Starts a refresh requested by the user. It always runs, also while another
+   * window refreshes. While one runs, a second request queues exactly one
    * more refresh after it, so a JQL change made meanwhile is loaded too.
    * Refreshes never overlap.
    */
   refresh(): Promise<void> {
     if (this.running) {
-      this.queued ??= this.running
-        .catch(() => undefined)
-        .then(() => {
-          this.queued = undefined;
-          return this.refresh();
-        });
+      this.queued ??= this.running.then(() => {
+        this.queued = undefined;
+        return this.refresh();
+      });
       return this.queued;
     }
-    this.running = this.run().finally(() => {
-      this.running = undefined;
-    });
-    return this.running;
+    return this.exclusive().then(() => undefined);
   }
 
-  private async run(): Promise<void> {
-    this.setStatus({ loading: true, progress: 'Loading assigned issues' });
-    const fetchedAt = this.now().toISOString();
+  /**
+   * Starts an automatic refresh, unless this window is busy or any window of
+   * the profile refreshes now or refreshed recently. Other windows get the data
+   * through the shared cache file.
+   *
+   * @param intervalMs Refresh interval. A refresh started within 90 % of it counts as recent.
+   * @returns True when the refresh ran.
+   */
+  refreshIfDue(intervalMs: number): Promise<boolean> {
+    if (this.running || !this.mayClaim(this.store.cache.current, this.now(), intervalMs)) {
+      return Promise.resolve(false);
+    }
+    return this.exclusive(intervalMs);
+  }
+
+  /** Runs one refresh and marks this window busy until it ends. */
+  private exclusive(intervalMs?: number): Promise<boolean> {
+    const run = this.run(intervalMs).finally(() => {
+      this.running = undefined;
+    });
+    this.running = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  /**
+   * True when this window may start an automatic refresh: no unexpired lease of
+   * another window exists and the last attempt of any window is not recent.
+   * Times far in the future, for example after a clock change, are ignored.
+   */
+  private mayClaim(cache: CacheDoc, now: Date, intervalMs: number): boolean {
+    const lease = cache.refreshLease;
+    const leaseLeft = lease ? Date.parse(lease.until) - now.getTime() : 0;
+    if (lease && lease.owner !== this.owner && leaseLeft > 0 && leaseLeft <= LEASE_MS) {
+      return false;
+    }
+    const sinceAttempt = cache.lastAttemptAt
+      ? now.getTime() - Date.parse(cache.lastAttemptAt)
+      : Number.NaN;
+    return !(sinceAttempt >= 0 && sinceAttempt < intervalMs * RECENT_SHARE);
+  }
+
+  /**
+   * Refreshes the snapshot.
+   *
+   * @param intervalMs Set for an automatic refresh, which is skipped when another window claimed it.
+   * @returns False when the automatic refresh was skipped.
+   */
+  private async run(intervalMs?: number): Promise<boolean> {
+    // The time is read under the cache lock, so it is never older than a
+    // lease or an attempt that another window wrote before this one.
+    let fetchedAt = '';
+    const claim = (cache: CacheDoc): boolean => {
+      const now = this.now();
+      if (intervalMs !== undefined && !this.mayClaim(cache, now, intervalMs)) {
+        return false;
+      }
+      fetchedAt = now.toISOString();
+      cache.refreshLease = {
+        owner: this.owner,
+        until: new Date(now.getTime() + LEASE_MS).toISOString(),
+      };
+      cache.lastAttemptAt = fetchedAt;
+      return true;
+    };
+    try {
+      const { result: claimed } = await this.store.cache.update(claim, { write: (value) => value });
+      if (!claimed) {
+        return false;
+      }
+    } catch (error) {
+      // The shared cache is not writable. Show it in this window only.
+      this.setStatus({
+        loading: false,
+        error: error instanceof Error ? error.message : 'Refresh failed.',
+      });
+      throw error;
+    }
+    this.setStatus({ loading: true, error: undefined, progress: 'Loading assigned issues' });
     try {
       const doc = this.store.personal.current;
       const maxIssues = this.options.maxIssues();
@@ -171,8 +249,9 @@ export class SyncService {
             .filter((item) => item.kind === 'smart')
             .map((item) => smartQueryId(item.id))
         );
-        for (const id of Object.keys(cache.queries)) {
-          if (id.startsWith('smart:') && !smartIds.has(id)) {
+        for (const [id, query] of Object.entries(cache.queries)) {
+          // A result newer than this refresh may belong to a smart list created meanwhile.
+          if (id.startsWith('smart:') && !smartIds.has(id) && query.fetchedAt <= fetchedAt) {
             delete cache.queries[id];
           }
         }
@@ -186,13 +265,19 @@ export class SyncService {
           cache.lastSyncAt = fetchedAt;
           delete cache.lastError;
         }
+        this.releaseLease(cache);
       });
       this.setStatus({ loading: false, progress: undefined });
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Refresh failed.';
       await this.store.cache
         .update((cache) => {
-          cache.lastError = message;
+          // A newer successful refresh of another window keeps its clean status.
+          if (!cache.lastSyncAt || cache.lastSyncAt <= fetchedAt) {
+            cache.lastError = message;
+          }
+          this.releaseLease(cache);
         })
         .catch(() => undefined);
       this.setStatus({ loading: false, progress: undefined });
@@ -200,6 +285,13 @@ export class SyncService {
         this.authListeners.forEach((listener) => listener());
       }
       throw error;
+    }
+  }
+
+  /** Removes the lease of this window. A lease that another window took over stays. */
+  private releaseLease(cache: CacheDoc): void {
+    if (cache.refreshLease?.owner === this.owner) {
+      delete cache.refreshLease;
     }
   }
 

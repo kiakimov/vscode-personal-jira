@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
   "description": "Organize Jira issues in personal folders, lists and tags. Jira stays read-only.",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -512,7 +512,7 @@
           "minimum": 0,
           "maximum": 1440,
           "scope": "machine",
-          "description": "Refresh Jira data every N minutes while a Jira Personal view is visible. 0 turns the timer off."
+          "description": "Refresh Jira data every N minutes while a Jira Personal view is visible. All windows on this host share one refresh per interval. 0 turns the timer off."
         },
         "jiraPersonal.maxIssuesPerQuery": {
           "type": "number",

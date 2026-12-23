@@ -37,6 +37,18 @@ export interface CacheDoc {
   lastSyncAt?: string;
   /** Last refresh error. */
   lastError?: string;
+  /** Start of the last refresh attempt of any window (ISO 8601), so other windows skip their timer. */
+  lastAttemptAt?: string;
+  /** Window that refreshes now, so automatic refreshes of other windows do not overlap with it. */
+  refreshLease?: RefreshLease;
+}
+
+/** Claim of one window on the refresh. */
+export interface RefreshLease {
+  /** Random ID of the window's sync service. Contains no user data. */
+  owner: string;
+  /** Expiry (ISO 8601). Another window can take over an expired lease, for example of a crashed window. */
+  until: string;
 }
 
 /** Creates an empty cache. */
@@ -60,6 +72,8 @@ export function migrateCache(raw: unknown): CacheDoc {
     queries: value.queries ?? {},
     lastSyncAt: value.lastSyncAt,
     lastError: value.lastError,
+    lastAttemptAt: value.lastAttemptAt,
+    refreshLease: value.refreshLease,
   };
 }
 

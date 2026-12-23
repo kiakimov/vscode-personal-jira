@@ -58,7 +58,7 @@ The extension supports Jira Cloud (REST API v3). Jira Data Center is not support
 
 **Backup:** copy `personal.json`. **Restore:** close the VS Code windows that use the extension, put the copy back and open VS Code again. A newer schema version is refused instead of being overwritten. An unreadable file is kept next to it as `personal.json.corrupt-<time>`.
 
-**Several windows:** all windows on one host share the same profile. A change in one window appears in the others within about a second. Changes to different issues from two windows do not overwrite each other.
+**Several windows:** all windows on one host share the same profile. A change in one window appears in the others within about a second. Changes to different issues from two windows do not overwrite each other. The windows also share automatic refreshes: on start-up and on the timer, a window skips the refresh when another window refreshes now or refreshed less than 90 % of the interval ago, and takes the data from the shared cache. So Jira gets one set of requests per interval, however many windows are open. A refresh error shows in all windows. **Refresh** and a JQL change always refresh at once.
 
 **Remote SSH:** the extension runs on the remote host (`extensionKind: workspace`), so the profile is stored on the remote machine. All remote workspaces of the same remote user share one layout. The local profile and the remote profile are separate folders; they are not merged. The API token is stored by VS Code on the client side, so a direct session on the remote machine needs its own sign-in.
 
@@ -75,10 +75,10 @@ Any other method or path is refused before the request is sent. To check it, rea
 
 ## Settings
 
-| Setting                               | Default | Description                                                    |
-| ------------------------------------- | ------- | -------------------------------------------------------------- |
-| `jiraPersonal.refreshIntervalMinutes` | `5`     | Refresh while a view is visible. `0` turns the timer off.      |
-| `jiraPersonal.maxIssuesPerQuery`      | `1000`  | Issues loaded per query. Larger results are marked incomplete. |
+| Setting                               | Default | Description                                                                                                                                                    |
+| ------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jiraPersonal.refreshIntervalMinutes` | `5`     | Refresh while a view is visible. One window refreshes per interval for all windows. `0` turns the timer off; the start-up check then uses a 5-minute interval. |
+| `jiraPersonal.maxIssuesPerQuery`      | `1000`  | Issues loaded per query. Larger results are marked incomplete.                                                                                                 |
 
 Both settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" JQL is personal data: change it with **Jira Personal: Change "Assigned to Me" JQL…**.
 
