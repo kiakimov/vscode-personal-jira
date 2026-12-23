@@ -111,7 +111,12 @@ export function matchesFilters(
     return false;
   }
 
-  if (excludedByAny(filters.tags, meta.tags ?? [])) {
+  if (
+    excludedByAny(
+      filters.lists,
+      row.placements.map((placement) => placement.containerId)
+    )
+  ) {
     return false;
   }
 
@@ -213,8 +218,6 @@ function sortValue(row: IssueRow, column: ColumnId): string | number {
       return (issue.issueType ?? '').toLowerCase();
     case 'updated':
       return issue.updated ?? '';
-    case 'tags':
-      return (meta.tags ?? []).join(',').toLowerCase() || '\uffff';
     case 'lists':
       return (
         row.placements
@@ -265,17 +268,13 @@ export interface FilterOptions {
   assignees: string[];
   reporters: string[];
   sprints: string[];
-  tags: string[];
+  /** Folders and lists that hold the rows, sorted by path. */
+  lists: Array<{ containerId: string; path: string }>;
 }
 
-/**
- * Collects distinct filter values from rows.
- *
- * @param rows     Rows of the collection.
- * @param noteTags Tags marked "not for grouping". They are not offered as filters.
- */
-export function filterOptions(rows: IssueRow[], noteTags: string[] = []): FilterOptions {
-  const notes = new Set(noteTags);
+/** Collects distinct filter values from rows. */
+export function filterOptions(rows: IssueRow[]): FilterOptions {
+  const lists = new Map<string, string>();
   const sets = {
     projects: new Set<string>(),
     types: new Set<string>(),
@@ -284,9 +283,8 @@ export function filterOptions(rows: IssueRow[], noteTags: string[] = []): Filter
     assignees: new Set<string>(),
     reporters: new Set<string>(),
     sprints: new Set<string>(),
-    tags: new Set<string>(),
   };
-  for (const { issue, meta } of rows) {
+  for (const { issue, placements } of rows) {
     if (issue.projectKey) {
       sets.projects.add(issue.projectKey);
     }
@@ -300,7 +298,7 @@ export function filterOptions(rows: IssueRow[], noteTags: string[] = []): Filter
       sets.reporters.add(issue.reporter.displayName);
     }
     issue.sprints?.forEach((sprint) => sets.sprints.add(sprint));
-    meta.tags?.filter((tag) => !notes.has(tag)).forEach((tag) => sets.tags.add(tag));
+    placements.forEach((placement) => lists.set(placement.containerId, placement.path));
   }
   const sorted = (set: Set<string>) => [...set].sort((a, b) => a.localeCompare(b));
   return {
@@ -313,6 +311,8 @@ export function filterOptions(rows: IssueRow[], noteTags: string[] = []): Filter
     assignees: sorted(sets.assignees),
     reporters: sorted(sets.reporters),
     sprints: sorted(sets.sprints),
-    tags: sorted(sets.tags),
+    lists: [...lists]
+      .map(([containerId, path]) => ({ containerId, path }))
+      .sort((a, b) => a.path.localeCompare(b.path)),
   };
 }

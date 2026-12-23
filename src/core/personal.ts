@@ -7,7 +7,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  COLUMN_IDS,
+  DEFAULT_COLUMNS,
   defaultViewState,
+  type ColumnId,
   type Container,
   type ContainerKind,
   type FilterState,
@@ -17,7 +20,7 @@ import {
 } from '../shared/types';
 
 /** Current schema version of the personal document. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Default JQL of the "Assigned to me" and "Inbox" collections. */
 export const DEFAULT_INBOX_JQL =
@@ -27,8 +30,6 @@ export const DEFAULT_INBOX_JQL =
 export interface PersonalSettings {
   /** JQL of the "Assigned to me" collection. */
   inboxJql: string;
-  /** Tags marked "not for grouping". They work as short notes. */
-  noteTags: string[];
 }
 
 /** All personal data of one Jira site and account. */
@@ -58,7 +59,7 @@ export function emptyDoc(): PersonalDoc {
     memberships: [],
     meta: {},
     views: {},
-    settings: { inboxJql: DEFAULT_INBOX_JQL, noteTags: [] },
+    settings: { inboxJql: DEFAULT_INBOX_JQL },
   };
 }
 
@@ -429,18 +430,10 @@ export function setMeta(doc: PersonalDoc, issueIds: string[], patch: MetaPatch):
   for (const issueId of new Set(issueIds)) {
     const next: Record<string, unknown> = { ...doc.meta[issueId] };
     for (const [field, value] of Object.entries(patch)) {
-      if (
-        value === null ||
-        value === undefined ||
-        value === false ||
-        value === '' ||
-        (Array.isArray(value) && value.length === 0)
-      ) {
+      if (value === null || value === undefined || value === false || value === '') {
         delete next[field];
       } else {
-        next[field] = Array.isArray(value)
-          ? [...new Set(value.map((item) => String(item).trim()).filter(Boolean))]
-          : value;
+        next[field] = value;
       }
     }
     if (Object.keys(next).length === 0) {
@@ -451,67 +444,34 @@ export function setMeta(doc: PersonalDoc, issueIds: string[], patch: MetaPatch):
   }
 }
 
-/** Marks a tag as "not for grouping" (a note tag), or uses it for grouping again. */
-export function setNoteTag(doc: PersonalDoc, tag: string, note: boolean): void {
-  const name = tag.trim();
-  const tags = new Set(doc.settings.noteTags);
-  if (note) {
-    tags.add(name);
-    // A note tag must not keep restricting results where it was chosen as a filter.
-    const withoutTag = (filters: FilterState | undefined) => {
-      if (filters?.tags?.includes(name)) {
-        filters.tags = filters.tags.filter((item) => item !== name);
-      }
-    };
-    for (const view of Object.values(doc.views)) {
-      withoutTag(view.filters);
-      view.savedFilters?.forEach((saved) => withoutTag(saved.filters));
-    }
-    doc.containers.forEach((container) => withoutTag(container.localFilter));
-  } else {
-    tags.delete(name);
+/**
+ * Finds a folder or list by its path ("Work / Today") or name, ignoring
+ * letter case, or creates a new top-level list with that name.
+ *
+ * @returns The container ID.
+ */
+export function findOrCreateList(doc: PersonalDoc, name: string): string {
+  const wanted = name.trim().toLowerCase();
+  if (!wanted) {
+    throw new PersonalOperationError('Enter a list name.');
   }
-  doc.settings.noteTags = [...tags].sort((a, b) => a.localeCompare(b));
-}
-
-/** Sets the complete list of note tags. */
-export function setNoteTags(doc: PersonalDoc, tags: string[]): void {
-  const next = new Set(tags);
-  for (const tag of doc.settings.noteTags) {
-    if (!next.has(tag)) {
-      setNoteTag(doc, tag, false);
-    }
+  // Every folder or list whose path or name matches. Only a single match is used,
+  // so an ambiguous name never adds the issue to an unexpected list.
+  const matches = doc.containers.filter(
+    (container) =>
+      container.kind !== 'smart' &&
+      (containerPath(doc, container.id).toLowerCase() === wanted ||
+        container.name.toLowerCase() === wanted)
+  );
+  if (matches.length === 1) {
+    return matches[0].id;
   }
-  for (const tag of next) {
-    setNoteTag(doc, tag, true);
+  if (matches.length > 1) {
+    throw new PersonalOperationError(
+      `Several folders or lists match "${name.trim()}". Use "Add also to…" to choose one.`
+    );
   }
-}
-
-/** Renames a tag on every issue. Merges with an existing tag of the new name. */
-export function renameTag(doc: PersonalDoc, from: string, to: string): void {
-  const name = to.trim();
-  if (!name) {
-    throw new PersonalOperationError('Enter a tag name.');
-  }
-  for (const meta of Object.values(doc.meta)) {
-    if (meta.tags?.includes(from)) {
-      meta.tags = [...new Set(meta.tags.map((tag) => (tag === from ? name : tag)))];
-    }
-  }
-  if (doc.settings.noteTags.includes(from)) {
-    setNoteTag(doc, from, false);
-    setNoteTag(doc, name, true);
-  }
-}
-
-/** Removes a tag from every issue. */
-export function deleteTag(doc: PersonalDoc, tag: string): void {
-  for (const [issueId, meta] of Object.entries(doc.meta)) {
-    if (meta.tags?.includes(tag)) {
-      setMeta(doc, [issueId], { tags: meta.tags.filter((item) => item !== tag) });
-    }
-  }
-  setNoteTag(doc, tag, false);
+  return createContainer(doc, { kind: 'list', name, parentId: null });
 }
 
 /** Changes saved view settings of a collection. */
@@ -650,10 +610,68 @@ export function migrate(raw: unknown): PersonalDoc {
   return {
     schemaVersion: SCHEMA_VERSION,
     revision: typeof value.revision === 'number' ? value.revision : 0,
-    containers: Array.isArray(value.containers) ? value.containers : [],
+    containers: (Array.isArray(value.containers) ? value.containers : []).map((container) => ({
+      ...container,
+      ...(container.localFilter ? { localFilter: withoutTags(container.localFilter) } : {}),
+    })),
     memberships: Array.isArray(value.memberships) ? value.memberships : [],
-    meta: value.meta && typeof value.meta === 'object' ? value.meta : {},
-    views: value.views && typeof value.views === 'object' ? value.views : {},
-    settings: { ...base.settings, ...(value.settings ?? {}) },
+    meta: Object.fromEntries(
+      Object.entries(value.meta && typeof value.meta === 'object' ? value.meta : {})
+        .map(([id, meta]) => [id, withoutKey(meta, 'tags')])
+        .filter(([, meta]) => Object.keys(meta as object).length > 0)
+    ),
+    views: Object.fromEntries(
+      Object.entries(value.views && typeof value.views === 'object' ? value.views : {})
+        // Schema 1 tag selections ("tags:[...]") no longer exist.
+        .filter(([id]) => !id.startsWith('tags:'))
+        .map(([id, view]) => [
+          id,
+          {
+            ...view,
+            ...migrateColumns(view),
+            filters: withoutTags(view.filters ?? {}),
+            savedFilters: (view.savedFilters ?? []).map((saved) => ({
+              ...saved,
+              filters: withoutTags(saved.filters),
+            })),
+          },
+        ])
+    ),
+    settings: { inboxJql: value.settings?.inboxJql || base.settings.inboxJql },
   };
+}
+
+/**
+ * Column settings without columns that no longer exist: no sort, width or
+ * visible entry of them, and the default columns when none would be left.
+ */
+function migrateColumns(view: Partial<ViewState>): Partial<ViewState> {
+  const known = (column: string): column is ColumnId =>
+    (COLUMN_IDS as readonly string[]).includes(column);
+  const result: Partial<ViewState> = {};
+  if (Array.isArray(view.columns)) {
+    const columns = view.columns.filter(known);
+    result.columns = columns.length ? columns : [...DEFAULT_COLUMNS];
+  }
+  if (view.sort && !known(view.sort.column)) {
+    result.sort = null;
+  }
+  if (view.columnWidths) {
+    result.columnWidths = Object.fromEntries(
+      Object.entries(view.columnWidths).filter(([column]) => known(column))
+    );
+  }
+  return result;
+}
+
+/** Copy of an object without one key. */
+function withoutKey<T extends object>(value: T, key: string): T {
+  const copy = { ...value } as Record<string, unknown>;
+  delete copy[key];
+  return copy as T;
+}
+
+/** Schema 1 had personal tags. Schema 2 replaced them with lists; old tag filters are dropped. */
+function withoutTags(filters: FilterState): FilterState {
+  return withoutKey(filters, 'tags');
 }

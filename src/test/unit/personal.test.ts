@@ -5,7 +5,6 @@ import {
   addIssues,
   createContainer,
   deleteContainer,
-  deleteTag,
   diffStep,
   emptyDoc,
   membershipsOf,
@@ -14,11 +13,10 @@ import {
   moveIssues,
   placementCount,
   removeIssues,
-  renameTag,
   reorderIssues,
   revertStep,
   setMeta,
-  setNoteTag,
+  findOrCreateList,
   type PersonalDoc,
 } from '../../core/personal';
 
@@ -178,24 +176,28 @@ describe('undo', () => {
 describe('personal data', () => {
   it('clears fields with null and drops empty records', () => {
     const doc = emptyDoc();
-    setMeta(doc, ['1'], { personalPriority: 'P1', tags: ['a', ' a ', 'b'] });
-    expect(doc.meta['1']).toEqual({ personalPriority: 'P1', tags: ['a', 'b'] });
-    setMeta(doc, ['1'], { personalPriority: null, tags: [] });
+    setMeta(doc, ['1'], { personalPriority: 'P1', favorite: true });
+    expect(doc.meta['1']).toEqual({ personalPriority: 'P1', favorite: true });
+    setMeta(doc, ['1'], { personalPriority: null, favorite: false });
     expect(doc.meta['1']).toBeUndefined();
   });
 
-  it('renames, deletes and marks note tags', () => {
+  it('finds a list by path or name and creates a missing one', () => {
     const doc = emptyDoc();
-    setMeta(doc, ['1'], { tags: ['old', 'keep'] });
-    setMeta(doc, ['2'], { tags: ['old'] });
-    setNoteTag(doc, 'old', true);
-    renameTag(doc, 'old', 'new');
-    expect(doc.meta['1'].tags).toEqual(['new', 'keep']);
-    expect(doc.settings.noteTags).toEqual(['new']);
-    deleteTag(doc, 'new');
-    expect(doc.meta['1'].tags).toEqual(['keep']);
-    expect(doc.meta['2']).toBeUndefined();
-    expect(doc.settings.noteTags).toEqual([]);
+    const work = createContainer(doc, { kind: 'folder', name: 'Work', parentId: null });
+    const today = createContainer(doc, { kind: 'list', name: 'Today', parentId: work });
+    expect(findOrCreateList(doc, 'work / today')).toBe(today);
+    expect(findOrCreateList(doc, 'TODAY')).toBe(today);
+    const created = findOrCreateList(doc, ' Payments ');
+    expect(doc.containers.find((item) => item.id === created)).toMatchObject({
+      name: 'Payments',
+      kind: 'list',
+      parentId: null,
+    });
+    const home = createContainer(doc, { kind: 'folder', name: 'Home', parentId: null });
+    createContainer(doc, { kind: 'list', name: 'Today', parentId: home });
+    expect(() => findOrCreateList(doc, 'Today')).toThrow(/Several/);
+    expect(findOrCreateList(doc, 'Home / Today')).not.toBe(today);
   });
 });
 
@@ -203,8 +205,38 @@ describe('schema', () => {
   it('migrates a partial document', () => {
     const doc = migrate({ revision: 3, containers: [] });
     expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(doc.settings.noteTags).toEqual([]);
     expect(doc.revision).toBe(3);
+  });
+
+  it('drops personal tags of schema 1', () => {
+    const doc = migrate({
+      schemaVersion: 1,
+      meta: { '1': { tags: ['a'], favorite: true }, '2': { tags: ['b'] } },
+      settings: { inboxJql: 'project = A', noteTags: ['a'] },
+      views: {
+        inbox: {
+          columns: ['key', 'tags'],
+          filters: { tags: ['a'], text: 'x' },
+          savedFilters: [{ name: 'S', filters: { tags: ['a'] } }],
+        },
+      },
+      containers: [
+        {
+          id: 's',
+          parentId: null,
+          kind: 'smart',
+          name: 'S',
+          order: 0,
+          localFilter: { tags: ['a'], hideDone: true },
+        },
+      ],
+    });
+    expect(doc.meta).toEqual({ '1': { favorite: true } });
+    expect(doc.settings).toEqual({ inboxJql: 'project = A' });
+    expect(doc.views.inbox.columns).toEqual(['key']);
+    expect(doc.views.inbox.filters).toEqual({ text: 'x' });
+    expect(doc.views.inbox.savedFilters[0].filters).toEqual({});
+    expect(doc.containers[0].localFilter).toEqual({ hideDone: true });
   });
 
   it('refuses data from a newer version instead of overwriting it', () => {

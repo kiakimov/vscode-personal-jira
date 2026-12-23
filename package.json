@@ -1,8 +1,8 @@
 {
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
-  "description": "Organize Jira issues in personal folders, lists and tags. Jira stays read-only.",
-  "version": "0.5.3",
+  "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
+  "version": "0.6.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -20,8 +20,7 @@
     "issues",
     "personal",
     "lists",
-    "kanban",
-    "tags"
+    "kanban"
   ],
   "engines": {
     "vscode": "^1.110.0",
@@ -55,7 +54,7 @@
     "viewsWelcome": [
       {
         "view": "jiraPersonal.navigation",
-        "contents": "Organize Jira issues in personal folders, lists and tags. Jira stays read-only.\n[Sign in to Jira](command:jiraPersonal.signIn)\nThe API token is stored in the system keychain.",
+        "contents": "Organize Jira issues in personal folders and lists. Jira stays read-only.\n[Sign in to Jira](command:jiraPersonal.signIn)\nThe API token is stored in the system keychain.",
         "when": "!jiraPersonal.signedIn"
       }
     ],
@@ -208,45 +207,10 @@
         "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "jiraPersonal.addTag",
-        "title": "Add Personal Tag…",
-        "category": "Jira Personal",
-        "icon": "$(tag)",
-        "enablement": "jiraPersonal.signedIn"
-      },
-      {
         "command": "jiraPersonal.openInJira",
         "title": "Open in Jira",
         "category": "Jira Personal",
         "icon": "$(link-external)",
-        "enablement": "jiraPersonal.signedIn"
-      },
-      {
-        "command": "jiraPersonal.renameTag",
-        "title": "Rename Tag",
-        "category": "Jira Personal",
-        "icon": "$(edit)",
-        "enablement": "jiraPersonal.signedIn"
-      },
-      {
-        "command": "jiraPersonal.deleteTag",
-        "title": "Remove Tag from All Issues",
-        "category": "Jira Personal",
-        "icon": "$(trash)",
-        "enablement": "jiraPersonal.signedIn"
-      },
-      {
-        "command": "jiraPersonal.markNoteTag",
-        "title": "Use as Note Tag (Not for Grouping)",
-        "category": "Jira Personal",
-        "icon": "$(note)",
-        "enablement": "jiraPersonal.signedIn"
-      },
-      {
-        "command": "jiraPersonal.manageNoteTags",
-        "title": "Choose Note Tags…",
-        "category": "Jira Personal",
-        "icon": "$(note)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
@@ -293,11 +257,6 @@
           "command": "jiraPersonal.newSmartList",
           "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
           "group": "1_create"
-        },
-        {
-          "command": "jiraPersonal.manageNoteTags",
-          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
-          "group": "2_tags"
         },
         {
           "command": "jiraPersonal.setAssignedJql",
@@ -397,11 +356,6 @@
           "group": "2_personal@2"
         },
         {
-          "command": "jiraPersonal.addTag",
-          "when": "view == jiraPersonal.navigation && viewItem == issue",
-          "group": "2_personal@3"
-        },
-        {
           "command": "jiraPersonal.moveIssueTo",
           "when": "view == jiraPersonal.navigation && viewItem == issue",
           "group": "3_place@1"
@@ -415,21 +369,6 @@
           "command": "jiraPersonal.removeFromList",
           "when": "view == jiraPersonal.navigation && viewItem == issue",
           "group": "3_place@3"
-        },
-        {
-          "command": "jiraPersonal.renameTag",
-          "when": "view == jiraPersonal.navigation && viewItem == tag",
-          "group": "1_edit@1"
-        },
-        {
-          "command": "jiraPersonal.markNoteTag",
-          "when": "view == jiraPersonal.navigation && viewItem == tag",
-          "group": "1_edit@2"
-        },
-        {
-          "command": "jiraPersonal.deleteTag",
-          "when": "view == jiraPersonal.navigation && viewItem == tag",
-          "group": "9_delete@1"
         }
       ],
       "commandPalette": [
@@ -482,23 +421,7 @@
           "when": "false"
         },
         {
-          "command": "jiraPersonal.addTag",
-          "when": "false"
-        },
-        {
           "command": "jiraPersonal.openInJira",
-          "when": "false"
-        },
-        {
-          "command": "jiraPersonal.renameTag",
-          "when": "false"
-        },
-        {
-          "command": "jiraPersonal.deleteTag",
-          "when": "false"
-        },
-        {
-          "command": "jiraPersonal.markNoteTag",
           "when": "false"
         }
       ]

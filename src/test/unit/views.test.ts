@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { JiraPersonal } from '../../app/JiraPersonal';
 import { containerCollectionId } from '../../core/collections';
-import { addIssues, createContainer, membershipsOf } from '../../core/personal';
+import { addIssues, createContainer, deleteContainer, membershipsOf } from '../../core/personal';
 import type { AuthService } from '../../jira/AuthService';
 import { JiraClient } from '../../jira/JiraClient';
 import { JiraPanel } from '../../providers/JiraPanel';
@@ -160,7 +160,7 @@ describe('JiraPanel', () => {
     expect(vscode.env.openExternal).toHaveBeenCalledTimes(1);
   });
 
-  it('opens a tag selection and loads details on demand', async () => {
+  it('opens list intersections, adds by name and loads details on demand', async () => {
     const panelState = installPanelMock();
     const { app } = await startApp();
     apps.push(app);
@@ -168,14 +168,33 @@ describe('JiraPanel', () => {
     const receive = (message: WebviewToHost) =>
       (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
     panel.show('inbox');
-    await receive({ type: 'setMeta', issueIds: ['101'], patch: { tags: ['backend', 'urgent'] } });
+    await receive({ type: 'addToListByName', issueIds: ['101', '102'], name: 'Backend' });
+    await receive({ type: 'addToListByName', issueIds: ['101'], name: 'urgent' });
+    const doc = app.store!.personal.current;
+    const backend = doc.containers.find((item) => item.name === 'Backend')!.id;
+    const urgent = doc.containers.find((item) => item.name === 'urgent')!.id;
+    await receive({ type: 'addToListByName', issueIds: ['102'], name: 'BACKEND' });
+    expect(app.store!.personal.current.containers).toHaveLength(2);
 
-    await receive({ type: 'openTags', tags: ['backend'] });
-    const collection = panelState.posted.filter((message) => message.type === 'collection').at(-1);
-    expect(collection?.type === 'collection' && collection.payload.kind).toBe('tags');
-    expect(collection?.type === 'collection' && collection.payload.tagFacets).toEqual([
-      { tag: 'urgent', count: 1 },
+    await receive({ type: 'openLists', containerIds: [backend] });
+    let collection = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+    expect(collection?.type === 'collection' && collection.payload.kind).toBe('list');
+    expect(collection?.type === 'collection' && collection.payload.listFacets).toEqual([
+      { containerId: urgent, path: 'urgent', count: 1 },
     ]);
+
+    await receive({ type: 'openLists', containerIds: [backend, urgent] });
+    collection = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+    expect(collection?.type === 'collection' && collection.payload.kind).toBe('lists');
+    expect(
+      collection?.type === 'collection' && collection.payload.rows.map((row) => row.issue.id)
+    ).toEqual(['101']);
+
+    // R3: deleting one list of the intersection shows the remaining list.
+    await app.mutate('Delete', (current) => deleteContainer(current, urgent));
+    collection = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+    expect(collection?.type === 'collection' && collection.payload.id).toBe(`container:${backend}`);
+    expect(collection?.type === 'collection' && collection.payload.kind).toBe('list');
 
     await receive({ type: 'loadDetails', issueId: '101' });
     const details = panelState.posted.find((message) => message.type === 'details');
@@ -259,7 +278,7 @@ describe('NavigationTree', () => {
       tree
         .getChildren()
         .map((node) => (node.type === 'builtin' || node.type === 'section' ? node.id : ''))
-    ).toEqual(['inbox', 'assigned', 'all', 'favorites', 'search', 'tags', 'folders', 'smart']);
+    ).toEqual(['inbox', 'assigned', 'all', 'favorites', 'search', 'folders', 'smart']);
     expect(tree.getTreeItem({ type: 'builtin', id: 'inbox' }).description).toBe('1');
 
     const issueNode: NavNode = { type: 'issue', issueId: '101', containerId: today };
@@ -273,14 +292,5 @@ describe('NavigationTree', () => {
       '101',
     ]);
     expect(membershipsOf(app.store!.personal.current, today)).toEqual([]);
-
-    await tree.handleDrop(
-      { type: 'tag', tag: 'urgent' },
-      transfer([{ type: 'issue', issueId: '101', containerId: later }])
-    );
-    expect(app.store!.personal.current.meta['101'].tags).toEqual(['urgent']);
-    expect(tree.getChildren({ type: 'section', id: 'tags' })).toEqual([
-      { type: 'tag', tag: 'urgent' },
-    ]);
   });
 });

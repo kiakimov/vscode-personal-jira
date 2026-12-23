@@ -65,10 +65,16 @@ export type WebviewToHost =
   | { type: 'openInJira'; issueId: string }
   /** Open an external link from issue content. */
   | { type: 'openLink'; href: string }
-  /** Open the selection of issues that have all these personal tags. */
-  | { type: 'openTags'; tags: string[] }
-  /** Mark a tag as "not for grouping" (a note tag) or use it for grouping again. */
-  | { type: 'setNoteTag'; tag: string; note: boolean }
+  /**
+   * Open folders or lists: one container opens itself, several open the
+   * issues that are in all of them. An empty list opens "All my lists".
+   */
+  | { type: 'openLists'; containerIds: string[] }
+  /**
+   * Add issues to a folder or list by its name or path. A name that matches
+   * no folder or list creates a new top-level list.
+   */
+  | { type: 'addToListByName'; issueIds: string[]; name: string }
   /** Search Jira. */
   | { type: 'search'; query: string }
   /** Refresh Jira data. */

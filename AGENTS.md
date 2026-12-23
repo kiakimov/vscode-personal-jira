@@ -1,6 +1,6 @@
 # Jira Personal — agent guide
 
-VS Code extension that organizes Jira issues in personal folders, lists and tags.
+VS Code extension that organizes Jira issues in personal folders and lists.
 Run `bun install --frozen-lockfile` before you work. Use `bun run <script>` for every task.
 
 ## Hard rules
@@ -9,9 +9,9 @@ Run `bun install --frozen-lockfile` before you work. Use `bun run <script>` for 
 - **Jira is read-only.** Every request goes through the allowlist in `src/jira/transport.ts`.
   Never add write operations (transitions, rank, edit, create, comment, assign, watchers, sprints).
   A change to the allowlist needs a test in `src/test/unit/jiraClient.test.ts`.
-- **Personal data is private.** Keep folders, lists, order, priorities, tags, notes and view state in the
+- **Personal data is private.** Keep folders, lists, order, priorities, notes and view state in the
   profile storage (`src/store`). Never write them to Jira, the workspace, settings or Settings Sync.
-  Never put personal tags or notes into JQL.
+  Never put personal lists or notes into JQL.
 - **Secrets** stay in VS Code SecretStorage. Never log or post the token, and never put it in settings.
 - **Webview safety.** Never use `{@html}`. Render Jira rich text from `RichBlock` data. Open links only
   through the host (`openLink`), which accepts http, https and mailto.
@@ -24,7 +24,7 @@ src/extension.ts        Commands, views, refresh timer
 src/app/JiraPersonal.ts Session, profile store, sync, undo history
 src/jira/               Read-only client: transport allowlist, client, mapping (ADF), query parsing, auth
 src/store/              DocFile (lock + atomic write + watch), ProfileStore, Jira cache
-src/core/personal.ts    Personal document and pure operations (containers, placements, tags, undo diff)
+src/core/personal.ts    Personal document and pure operations (containers, placements, undo diff)
 src/core/collections.ts Joins Jira snapshots and personal data into collections and board columns
 src/core/SyncService.ts Single-flight refresh, fetch of placed issues by ID, search
 src/providers/          Sidebar tree (NavigationTree), editor tab (JiraPanel), pickers

@@ -3,18 +3,18 @@
 [![VS Code 1.110+](https://img.shields.io/badge/VS%20Code-1.110%2B-blue.svg)](https://code.visualstudio.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Organize Jira issues your own way inside VS Code. Put them in personal folders and lists, tag them, set your own priority and switch between a table, a compact list, a board and a calendar. Your team keeps seeing the original data in Jira.
+Organize Jira issues your own way inside VS Code. Put them in personal folders and lists, set your own priority and switch between a table, a compact list, a board and a calendar. Your team keeps seeing the original data in Jira.
 
 - **Jira is the only source of issues.** You add existing issues by search, key or link. The extension never creates issues.
 - **Jira is read-only.** The extension never changes priority, rank, status, sprint, labels, assignee, descriptions or comments. Use **Open in Jira** to change an issue.
-- **Your organization is private.** Folders, lists, order, personal priorities, notes, tags and view settings stay in the extension storage on your host. They do not go to Jira, Git, project files, team settings or Settings Sync.
+- **Your organization is private.** Folders, lists, order, personal priorities, notes and view settings stay in the extension storage on your host. They do not go to Jira, Git, project files, team settings or Settings Sync.
 
 ## Features
 
 - **Inbox** — your open assigned issues that you have not placed yet.
 - **Assigned to me** — the full result of the assigned query, placed or not.
 - **All my lists** and **Favorites** — every placed issue once, and your starred issues.
-- **Tags** — click a tag to see its issues, then narrow the selection with the other tags of these issues. Mark a tag as a _note tag_ to use it as a short note: it stays on the issue but does not appear in tag navigation or filters.
+- **Lists as labels** — every issue shows chips of its lists. Click a chip to open the list. A list shows the other lists of its issues; click one to see only the issues that are in both, and keep narrowing. In the issue details, type a list name to add the issue to it; a new name creates a new list.
 - **My folders** — nested folders and lists with manual order. One issue can be in several lists. Moving one placement keeps the others.
 - **Smart lists** — saved JQL plus local conditions. Local conditions never go to Jira.
 - **Search Jira** — by key, link, text or JQL (`jql: …`), across projects and assignees you can see.
@@ -47,12 +47,12 @@ The extension supports Jira Cloud (REST API v3). Jira Data Center is not support
 
 ## Where your data lives
 
-| Data                                                  | Location                                       |
-| ----------------------------------------------------- | ---------------------------------------------- |
-| Folders, lists, order, priorities, tags, notes, views | `<global storage>/profiles/<id>/personal.json` |
-| Last Jira snapshot (cache)                            | `<global storage>/profiles/<id>/cache.json`    |
-| Site, email and account ID                            | `<global storage>/connection.json`             |
-| API token                                             | VS Code SecretStorage (system keychain)        |
+| Data                                            | Location                                       |
+| ----------------------------------------------- | ---------------------------------------------- |
+| Folders, lists, order, priorities, notes, views | `<global storage>/profiles/<id>/personal.json` |
+| Last Jira snapshot (cache)                      | `<global storage>/profiles/<id>/cache.json`    |
+| Site, email and account ID                      | `<global storage>/connection.json`             |
+| API token                                       | VS Code SecretStorage (system keychain)        |
 
 `<global storage>` is the extension's global storage folder on the host that runs the extension. Run **Jira Personal: Show Personal Data Location** to see the exact path. Each Jira site and account has its own profile folder; data of another account is never shown.
 

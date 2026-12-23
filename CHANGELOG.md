@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Jira Personal: organize Jira Cloud issues in personal folders, lists and smart lists.
 - Inbox, Assigned to me, All my lists, Favorites and Search Jira (key, link, text or JQL).
-- Personal tags with drill-down navigation and note tags that are not used for grouping.
+- Lists work as labels: list chips on every issue, list intersections with facets of the other lists, and adding an issue to a list by name from the issue details.
 - Personal priority P0–P3 shown next to the Jira priority.
 - Table, compact list, Kanban board and calendar views with saved filters, sorting and columns.
 - Undo for moves and removed placements.
@@ -25,5 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- Personal tags and note tags. Lists replace them. Personal data of schema 1 loses its tags on the upgrade to schema 2.
 - All Backlog.md features: Markdown task files, task editing, CLI integration, agent setup, file watchers and language providers.
 - Planning data, changelog history, screenshots and documents of the original Backlog.md extension.

@@ -13,14 +13,15 @@ import {
   removeIssues,
   reorderIssues,
   setMeta,
-  setNoteTag,
+  findOrCreateList,
   setView,
 } from '../core/personal';
 import { isSafeHref } from '../jira/mapping';
 import type { HostToWebview, WebviewToHost } from '../shared/protocol';
 import {
   defaultViewState,
-  tagsCollectionId,
+  collectionLists,
+  listsCollectionId,
   type CollectionId,
   type SearchState,
 } from '../shared/types';
@@ -153,6 +154,17 @@ export class JiraPanel implements vscode.Disposable {
     const builder = this.app.builder();
     const session = this.app.session;
     const sync = this.app.sync?.info ?? { loading: false };
+    const lists = collectionLists(this.collectionId);
+    if (builder && lists) {
+      // After a delete or an undo, show what is left of the intersection:
+      // the remaining lists, the single remaining list, or all lists.
+      const existing = new Set(builder.containerInfos().map((info) => info.id));
+      const remaining = lists.filter((id) => existing.has(id));
+      const normalized = remaining.length ? listsCollectionId(remaining) : 'all';
+      if (normalized !== this.collectionId) {
+        this.collectionId = normalized;
+      }
+    }
     const data = builder?.collection(this.collectionId);
     if (builder && !data) {
       this.collectionId = 'inbox';
@@ -184,9 +196,8 @@ export class JiraPanel implements vscode.Disposable {
               boardRows: [],
               containers: [],
               view: defaultViewState(),
-              selectedTags: [],
-              tagFacets: [],
-              noteTags: [],
+              selectedLists: [],
+              listFacets: [],
             }),
         sync,
         canUndo: this.app.canUndo,
@@ -264,12 +275,16 @@ export class JiraPanel implements vscode.Disposable {
           await openLink(message.href, this.app.session?.connection.siteUrl);
         }
         return;
-      case 'openTags':
-        this.show(tagsCollectionId(message.tags));
+      case 'openLists':
+        this.show(message.containerIds.length ? listsCollectionId(message.containerIds) : 'all');
         return;
-      case 'setNoteTag':
-        await app.mutate(undefined, (doc) => setNoteTag(doc, message.tag, message.note));
+      case 'addToListByName': {
+        const name = message.name;
+        await app.mutate('Add to list', (doc) =>
+          addIssues(doc, findOrCreateList(doc, name), message.issueIds, null)
+        );
         return;
+      }
       case 'search':
         await this.runSearch(message.query);
         return;

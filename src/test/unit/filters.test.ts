@@ -19,7 +19,7 @@ function row(
       ...patch,
     },
     meta,
-    placements: placed ? [{ containerId: 'c', path: 'Work / Today' }] : [],
+    placements: placed ? [{ containerId: 'c', path: 'Work / Today', name: 'Today' }] : [],
   };
 }
 
@@ -28,13 +28,13 @@ const rows = [
   row(
     'A-1',
     { projectKey: 'A', priority: 'High', updated: '2026-12-22T10:00:00Z' },
-    { personalPriority: 'P0', tags: ['x'] },
+    { personalPriority: 'P0' },
     true
   ),
   row(
     'A-2',
     { projectKey: 'A', priority: 'Low', statusCategory: 'done', status: 'Done' },
-    { tags: ['y'], personalDue: '2026-12-20' }
+    { personalDue: '2026-12-20' }
   ),
   row(
     'B-1',
@@ -57,7 +57,8 @@ describe('filters', () => {
     expect(keys({ personalDue: 'week' })).toEqual(['B-1']);
     expect(keys({ updatedWithinDays: 7 })).toEqual(['A-1']);
     expect(keys({ text: 'b-1' })).toEqual(['B-1']);
-    expect(keys({ tags: ['x', 'y'] })).toEqual(['A-1', 'A-2']);
+    expect(keys({ lists: ['c'] })).toEqual(['A-1', 'B-1']);
+    expect(keys({ lists: ['other'] })).toEqual([]);
   });
 
   it('keeps the input order and sorts by priority on request', () => {
@@ -70,8 +71,8 @@ describe('filters', () => {
     ).toEqual(['A-1', 'B-1', 'A-2']);
   });
 
-  it('leaves note tags out of the filter options', () => {
-    expect(filterOptions(rows, ['y']).tags).toEqual(['x']);
-    expect(isEmptyFilter({ hideDone: false, tags: [] })).toBe(true);
+  it('offers the lists of the rows as filter options', () => {
+    expect(filterOptions(rows).lists).toEqual([{ containerId: 'c', path: 'Work / Today' }]);
+    expect(isEmptyFilter({ hideDone: false, lists: [] })).toBe(true);
   });
 });

@@ -11,7 +11,7 @@
   import { clickSelection, isNoopMove } from '../lib/order';
   import Icon from './Icon.svelte';
   import PersonalBadge from './PersonalBadge.svelte';
-  import TagChip from './TagChip.svelte';
+  import ListChip from './ListChip.svelte';
 
   const STATUS_HINT = 'Grouped by Jira status — moving between statuses is not possible here';
   const NOT_DROPPABLE = 'This column does not accept issues';
@@ -39,7 +39,7 @@
       const rows: IssueRow[] = [];
       for (const id of column.issueIds) {
         const row = app.rowById.get(id);
-        if (row && matchesFilters(row, view.filters)) {
+        if (row && matchesFilters(row, app.activeFilters)) {
           rows.push(row);
         }
       }
@@ -315,6 +315,7 @@
       >
         {#each columnCards as row (row.issue.id)}
           {@const id = row.issue.id}
+          {@const chips = app.chipPlacements(row)}
           <div
             class="card"
             class:selected={app.selectedSet.has(id)}
@@ -368,10 +369,10 @@
                 {/if}
               </div>
             {/if}
-            {#if row.meta.tags?.length}
-              <div class="card-tags">
-                {#each row.meta.tags as tag (tag)}
-                  <TagChip {tag} />
+            {#if chips.length}
+              <div class="card-lists">
+                {#each chips as placement (placement.containerId)}
+                  <ListChip {placement} />
                 {/each}
               </div>
             {/if}
@@ -583,8 +584,8 @@
     color: var(--vscode-descriptionForeground);
   }
 
-  .card-tags {
-    margin-top: 2px;
+  .card-lists {
+    margin: 2px 0 0 -4px;
   }
 
   .empty {

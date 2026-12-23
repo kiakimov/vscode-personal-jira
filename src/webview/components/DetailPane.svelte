@@ -10,7 +10,6 @@
   import { send } from '../lib/messages';
   import Icon from './Icon.svelte';
   import RichText from './RichText.svelte';
-  import TagChip from './TagChip.svelte';
 
   const NOTE_IDLE_MS = 600;
 
@@ -28,7 +27,7 @@
   // True only after the user typed in the note. Without typing, the note is
   // never written, so a change from another window is not overwritten.
   let noteDirty = false;
-  let tagInput = $state('');
+  let listName = $state('');
 
   // Load the saved note when another issue opens or the note changes elsewhere.
   $effect(() => {
@@ -39,6 +38,8 @@
         flushNote();
         noteFor = currentId;
         noteDraft = saved;
+        // A list name typed for one issue must never be added to another.
+        listName = '';
       } else if (!noteDirty) {
         noteDraft = saved;
       }
@@ -70,24 +71,20 @@
     noteTimer = setTimeout(flushNote, NOTE_IDLE_MS);
   }
 
-  function addTag() {
-    const tag = tagInput.trim();
-    if (!id || !tag) {
-      return;
-    }
-    const tags = meta.tags ?? [];
-    if (!tags.includes(tag)) {
-      app.setMeta([id], { tags: [...tags, tag] });
-    }
-    tagInput = '';
-  }
+  /** Folders and lists offered as names in the "Add to list" field. */
+  const listOptions = $derived(
+    (app.payload?.containers ?? []).filter(
+      (container) => container.kind === 'folder' || container.kind === 'list'
+    )
+  );
 
-  function removeTag(tag: string) {
-    if (!id) {
+  function addToList() {
+    const name = listName.trim();
+    if (!id || !name) {
       return;
     }
-    const tags = (meta.tags ?? []).filter((item) => item !== tag);
-    app.setMeta([id], { tags: tags.length ? tags : null });
+    send({ type: 'addToListByName', issueIds: [id], name });
+    listName = '';
   }
 
   function moveSource(): string | undefined {
@@ -238,50 +235,6 @@
             </button>
           </div>
 
-          <div class="field tags">
-            <label for="detail-tag-input">Tags</label>
-            <div class="tag-editor">
-              {#each meta.tags ?? [] as tag (tag)}
-                {@const note = app.noteTags.has(tag)}
-                <span class="tag-item" data-testid="detail-tag-{tag}">
-                  <TagChip {tag} />
-                  <button
-                    type="button"
-                    class="mini"
-                    title={note ? 'Use this tag for grouping' : 'Use this tag as a note (not for grouping)'}
-                    data-testid="note-toggle-{tag}"
-                    onclick={() => send({ type: 'setNoteTag', tag, note: !note })}
-                  >
-                    {note ? 'Use for grouping' : 'Use as note'}
-                  </button>
-                  <button
-                    type="button"
-                    class="mini"
-                    aria-label="Remove tag {tag}"
-                    title="Remove tag"
-                    data-testid="detail-tag-remove-{tag}"
-                    onclick={() => removeTag(tag)}
-                  >
-                    <Icon name="x" size={10} />
-                  </button>
-                </span>
-              {/each}
-              <input
-                id="detail-tag-input"
-                type="text"
-                placeholder="Add tag, press Enter"
-                data-testid="detail-tag-input"
-                bind:value={tagInput}
-                onkeydown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    addTag();
-                  }
-                }}
-              />
-            </div>
-          </div>
-
           <div class="field">
             <label for="detail-due">Personal due</label>
             <input
@@ -324,7 +277,15 @@
               <ul class="placements" data-testid="detail-placements">
                 {#each row.placements as placement (placement.containerId)}
                   <li>
-                    <span>{placement.path}</span>
+                    <button
+                      type="button"
+                      class="placement-link"
+                      title="Open {placement.path}"
+                      data-testid="detail-open-list-{placement.containerId}"
+                      onclick={() => send({ type: 'openLists', containerIds: [placement.containerId] })}
+                    >
+                      {placement.path}
+                    </button>
                     <button
                       type="button"
                       class="mini"
@@ -356,6 +317,36 @@
                 onclick={() => app.pickTarget('add', [id])}
               >
                 Add also to…
+              </button>
+            </div>
+            <div class="add-list">
+              <input
+                type="text"
+                list="detail-list-paths"
+                placeholder="Add to list: name or path, press Enter"
+                aria-label="Add to list by name or path. A new name creates a list."
+                data-testid="detail-add-list-input"
+                bind:value={listName}
+                onkeydown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addToList();
+                  }
+                }}
+              />
+              <datalist id="detail-list-paths">
+                {#each listOptions as container (container.id)}
+                  <option value={container.path}></option>
+                {/each}
+              </datalist>
+              <button
+                type="button"
+                class="tool"
+                data-testid="detail-add-list"
+                disabled={!listName.trim()}
+                onclick={addToList}
+              >
+                Add
               </button>
             </div>
           </div>
@@ -575,23 +566,27 @@
     min-height: 64px;
   }
 
-  .tag-editor {
-    flex: 1;
+  .add-list {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
+    gap: 6px;
   }
 
-  .tag-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .tag-editor input {
-    min-width: 120px;
+  .add-list input {
     flex: 1;
+    min-width: 120px;
+  }
+
+  .placement-link {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--vscode-textLink-foreground);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .placement-link:hover {
+    text-decoration: underline;
   }
 
   .mini {

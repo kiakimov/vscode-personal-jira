@@ -14,16 +14,12 @@ import {
   childrenOf,
   createContainer,
   deleteContainer,
-  deleteTag,
   getContainer,
   moveContainer,
   placementCount,
   removeIssues,
   renameContainer,
-  renameTag,
   setMeta,
-  setNoteTag,
-  setNoteTags,
   subtreeIds,
   deletionFingerprint,
   PersonalOperationError,
@@ -405,26 +401,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const favorite = !ids.every((id) => doc?.meta[id]?.favorite);
     await app.mutate(undefined, (current) => setMeta(current, ids, { favorite }));
   });
-  register('jiraPersonal.addTag', async (node?: NavNode, selected?: readonly NavNode[]) => {
-    const ids = issueNodes(node, selected).map((item) => item.issueId);
-    const tags = (app.builder()?.groupingTags() ?? []).map((facet) => facet.tag);
-    const picked = await vscode.window.showQuickPick(
-      [...tags.map((tag) => ({ label: tag })), { label: '$(add) New tag…' }],
-      { title: 'Add a personal tag' }
-    );
-    let tag = picked?.label;
-    if (tag === '$(add) New tag…') {
-      tag = await vscode.window.showInputBox({ title: 'New personal tag' });
-    }
-    const name = tag?.trim();
-    if (name) {
-      await app.mutate(undefined, (current) => {
-        for (const id of ids) {
-          setMeta(current, [id], { tags: [...(current.meta[id]?.tags ?? []), name] });
-        }
-      });
-    }
-  });
   register('jiraPersonal.openInJira', async (node?: NavNode) => {
     if (node?.type !== 'issue') {
       return;
@@ -436,61 +412,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         `${session.connection.siteUrl}/browse/${encodeURIComponent(issue.key)}`,
         session.connection.siteUrl
       );
-    }
-  });
-
-  register('jiraPersonal.renameTag', async (node?: NavNode) => {
-    if (node?.type !== 'tag') {
-      return;
-    }
-    const name = await vscode.window.showInputBox({
-      title: 'Rename tag on all issues',
-      value: node.tag,
-    });
-    if (name !== undefined && name.trim() && name.trim() !== node.tag) {
-      await app.mutate(undefined, (current) => renameTag(current, node.tag, name));
-    }
-  });
-  register('jiraPersonal.deleteTag', async (node?: NavNode) => {
-    if (node?.type !== 'tag') {
-      return;
-    }
-    const count = app.builder()?.taggedIds([node.tag]).length ?? 0;
-    const choice = await vscode.window.showWarningMessage(
-      `Remove the tag "${node.tag}" from ${count} issue${count === 1 ? '' : 's'}?`,
-      { modal: true, detail: 'Only the personal tag is removed. Jira is not changed.' },
-      'Remove tag'
-    );
-    if (choice === 'Remove tag') {
-      await app.mutate(undefined, (current) => deleteTag(current, node.tag));
-    }
-  });
-  register('jiraPersonal.markNoteTag', async (node?: NavNode) => {
-    if (node?.type === 'tag') {
-      await app.mutate(undefined, (current) => setNoteTag(current, node.tag, true));
-    }
-  });
-  register('jiraPersonal.manageNoteTags', async () => {
-    const doc = app.store?.personal.current;
-    if (!doc) {
-      return;
-    }
-    const all = new Set<string>(doc.settings.noteTags);
-    Object.values(doc.meta).forEach((meta) => meta.tags?.forEach((tag) => all.add(tag)));
-    const picked = await vscode.window.showQuickPick(
-      [...all]
-        .sort((a, b) => a.localeCompare(b))
-        .map((tag) => ({ label: tag, picked: doc.settings.noteTags.includes(tag) })),
-      {
-        title: 'Note tags (not used for grouping)',
-        canPickMany: true,
-        placeHolder:
-          'Checked tags work as short notes and are hidden from tag navigation and filters',
-      }
-    );
-    if (picked) {
-      const notes = picked.map((item) => item.label);
-      await app.mutate(undefined, (current) => setNoteTags(current, notes));
     }
   });
 

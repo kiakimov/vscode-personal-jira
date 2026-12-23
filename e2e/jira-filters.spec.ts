@@ -89,10 +89,15 @@ test('saves, applies and deletes named filters', async ({ page }) => {
   expect(message.patch).toEqual({ savedFilters: [] });
 });
 
-test('note tags are not offered as tag filters', async ({ page }) => {
+test('filter by list hides issues that are not in the chosen list', async ({ page }) => {
   await openJira(page, listPayload());
-  await page.getByTestId('filter-tags').click();
-  const options = page.getByTestId('filter-tags-options');
-  await expect(options.getByLabel('focus', { exact: true })).toBeVisible();
-  await expect(options.getByText('later-maybe')).toHaveCount(0);
+  await page.getByTestId('filter-lists').click();
+  const options = page.getByTestId('filter-lists-options');
+  await expect(options.getByLabel('Work / Today', { exact: true })).toBeVisible();
+  await options.getByLabel('Work / Payments', { exact: true }).check();
+  await page.keyboard.press('Escape');
+
+  expect(await visibleKeys(page)).toEqual(['BETA-7', 'BETA-8']);
+  const message = await expectSent(page, 'setView');
+  expect(message.patch).toEqual({ filters: { lists: ['list-payments'] } });
 });

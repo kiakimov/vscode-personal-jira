@@ -3,11 +3,12 @@
  *
  * Jira snapshots and personal data are joined here. Nothing here writes data.
  */
-import { applyFilters, personalPriorityRank } from '../shared/filters';
+import { applyFilters } from '../shared/filters';
 import {
-  collectionTags,
+  collectionLists,
   defaultViewState,
-  type TagFacet,
+  type FilterState,
+  type ListFacet,
   type BoardColumn,
   type CollectionId,
   type CollectionPayload,
@@ -55,9 +56,8 @@ export type CollectionData = Pick<
   | 'boardRows'
   | 'containers'
   | 'view'
-  | 'selectedTags'
-  | 'tagFacets'
-  | 'noteTags'
+  | 'selectedLists'
+  | 'listFacets'
 >;
 
 /** Placeholder for an issue that has no snapshot yet. */
@@ -118,6 +118,7 @@ export class CollectionBuilder {
       placements: (this.placementsByIssue.get(issueId) ?? []).map((containerId) => ({
         containerId,
         path: this.paths.get(containerId) ?? '',
+        name: this.doc.containers.find((container) => container.id === containerId)?.name ?? '',
       })),
       ...(sourceContainerId ? { sourceContainerId } : {}),
     };
@@ -200,7 +201,7 @@ export class CollectionBuilder {
     const ids = container.jql ? (query?.ids ?? []) : this.knownIds();
     const rows = ids.map((id) => this.row(id));
     const filtered = container.localFilter
-      ? applyFilters(rows, container.localFilter, this.now)
+      ? applyFilters(rows, this.withExistingLists(container.localFilter), this.now)
       : rows;
     if (query?.error) {
       return { rows: filtered, complete: false, reason: `Jira refused the filter: ${query.error}` };
@@ -224,65 +225,68 @@ export class CollectionBuilder {
     return { rows: filtered, complete: true };
   }
 
-  /** Grouping tags with the number of issues, sorted by name. Note tags are left out. */
-  groupingTags(): TagFacet[] {
-    const notes = new Set(this.doc.settings.noteTags);
-    const counts = new Map<string, number>();
-    for (const meta of Object.values(this.doc.meta)) {
-      for (const tag of meta.tags ?? []) {
-        if (!notes.has(tag)) {
-          counts.set(tag, (counts.get(tag) ?? 0) + 1);
-        }
-      }
+  /**
+   * Issues that are in all given folders or lists. A folder counts with its
+   * nested folders and lists. The order follows the first container.
+   */
+  intersectionIds(containerIds: string[]): string[] {
+    const [first, ...rest] = containerIds.filter((id) => this.paths.has(id));
+    if (!first) {
+      return [];
     }
-    return [...counts]
-      .map(([tag, count]) => ({ tag, count }))
-      .sort((a, b) => a.tag.localeCompare(b.tag));
+    const others = rest.map(
+      (id) =>
+        new Set(
+          subtreeIds(this.doc, id).flatMap((containerId) =>
+            membershipsOf(this.doc, containerId).map((membership) => membership.issueId)
+          )
+        )
+    );
+    return this.containerRows(first, true)
+      .map((row) => row.issue.id)
+      .filter((id) => others.every((set) => set.has(id)));
   }
 
   /**
-   * Issues that have all selected tags, most important first.
-   * Without selected tags: every issue with at least one grouping tag.
+   * Other folders and lists that hold the rows, for narrowing the selection.
+   * The most common come first.
    */
-  taggedIds(selected: string[]): string[] {
-    const notes = new Set(this.doc.settings.noteTags);
-    return Object.entries(this.doc.meta)
-      .filter(([, meta]) => {
-        const tags = meta.tags ?? [];
-        return selected.length
-          ? selected.every((tag) => tags.includes(tag))
-          : tags.some((tag) => !notes.has(tag));
-      })
-      .map(([id]) => id)
-      .sort((a, b) => {
-        const rank =
-          personalPriorityRank(this.doc.meta[a]?.personalPriority) -
-          personalPriorityRank(this.doc.meta[b]?.personalPriority);
-        return (
-          rank ||
-          (this.cache.issues[a]?.key ?? a).localeCompare(
-            this.cache.issues[b]?.key ?? b,
-            undefined,
-            { numeric: true }
-          )
-        );
-      });
-  }
-
-  /** Other grouping tags of the rows, for narrowing the selection. */
-  tagFacets(rows: IssueRow[], selected: string[]): TagFacet[] {
-    const skip = new Set([...selected, ...this.doc.settings.noteTags]);
+  listFacets(rows: IssueRow[], selected: string[]): ListFacet[] {
+    // A folder counts with its nested lists, as in the intersection that a facet opens.
+    // Folders above a selected container hold every row, so they cannot narrow it.
+    const skip = new Set(selected.flatMap((id) => this.ancestorsAndSelf(id)));
     const counts = new Map<string, number>();
     for (const row of rows) {
-      for (const tag of row.meta.tags ?? []) {
-        if (!skip.has(tag)) {
-          counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      const holders = new Set(
+        row.placements.flatMap((placement) => this.ancestorsAndSelf(placement.containerId))
+      );
+      for (const containerId of holders) {
+        if (!skip.has(containerId)) {
+          counts.set(containerId, (counts.get(containerId) ?? 0) + 1);
         }
       }
     }
     return [...counts]
-      .map(([tag, count]) => ({ tag, count }))
-      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+      .map(([containerId, count]) => ({
+        containerId,
+        path: this.paths.get(containerId) ?? '',
+        count,
+      }))
+      .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+  }
+
+  /** A container and the folders above it. */
+  private ancestorsAndSelf(containerId: string): string[] {
+    const result: string[] = [];
+    let current = this.doc.containers.find((container) => container.id === containerId);
+    while (current && !result.includes(current.id)) {
+      result.push(current.id);
+      const parentId: string | null = current.parentId;
+      current = parentId
+        ? this.doc.containers.find((container) => container.id === parentId)
+        : undefined;
+    }
+    return result;
   }
 
   /** Container summaries for pickers. */
@@ -309,10 +313,9 @@ export class CollectionBuilder {
       case 'search':
         return 0;
       default: {
-        const notes = new Set(this.doc.settings.noteTags);
-        const tags = collectionTags(collectionId)?.filter((tag) => !notes.has(tag));
-        if (tags) {
-          return this.taggedIds(tags).length;
+        const lists = collectionLists(collectionId);
+        if (lists) {
+          return this.intersectionIds(lists).length;
         }
         const id = collectionContainerId(collectionId);
         const container = id ? this.doc.containers.find((item) => item.id === id) : undefined;
@@ -371,7 +374,7 @@ export class CollectionBuilder {
 
   /**
    * Board columns for the view settings.
-   * Without a container (inbox, tags, smart lists, search) the columns show
+   * Without a container (inbox, list intersections, smart lists, search) the columns show
    * only issues of the collection itself.
    */
   board(
@@ -413,7 +416,23 @@ export class CollectionBuilder {
 
   /** Saved view settings of a collection. */
   view(collectionId: CollectionId): ViewState {
-    return { ...defaultViewState(), ...this.doc.views[collectionId] };
+    const view = { ...defaultViewState(), ...this.doc.views[collectionId] };
+    return {
+      ...view,
+      filters: this.withExistingLists(view.filters),
+      savedFilters: view.savedFilters.map((saved) => ({
+        ...saved,
+        filters: this.withExistingLists(saved.filters),
+      })),
+    };
+  }
+
+  /** Filters without deleted folders or lists, which would otherwise hide every row. */
+  private withExistingLists(filters: FilterState): FilterState {
+    if (!filters.lists?.length) {
+      return filters;
+    }
+    return { ...filters, lists: filters.lists.filter((id) => this.paths.has(id)) };
   }
 
   /** Builds one collection. Returns undefined for a deleted container. */
@@ -426,9 +445,8 @@ export class CollectionBuilder {
       containers,
       complete: true,
       boardRows: [] as IssueRow[],
-      selectedTags: [] as string[],
-      tagFacets: [] as TagFacet[],
-      noteTags: this.doc.settings.noteTags,
+      selectedLists: [] as string[],
+      listFacets: [] as ListFacet[],
     };
     const assigned = this.cache.queries[ASSIGNED_QUERY];
     const assignedIncomplete =
@@ -478,22 +496,21 @@ export class CollectionBuilder {
         return builtin('Search Jira', 'search', []);
     }
 
-    const notes = new Set(this.doc.settings.noteTags);
-    const tags = collectionTags(collectionId)?.filter((tag) => !notes.has(tag));
-    if (tags) {
-      const rows = this.taggedIds(tags).map((id) => this.row(id));
+    const lists = collectionLists(collectionId)?.filter((id) => this.paths.has(id));
+    if (lists) {
+      const rows = this.intersectionIds(lists).map((id) => this.row(id));
       const board = this.board(undefined, view, rows);
       return {
         ...base,
-        title: tags.length ? `Tags: ${tags.join(' + ')}` : 'All tagged issues',
-        kind: 'tags',
+        title: lists.map((id) => this.paths.get(id)).join(' + ') || 'No lists selected',
+        kind: 'lists',
         manualOrder: false,
         acceptsDrops: false,
         rows,
         board: board.columns,
         boardRows: board.extraRows,
-        selectedTags: tags,
-        tagFacets: this.tagFacets(rows, tags),
+        selectedLists: lists,
+        listFacets: this.listFacets(rows, lists),
       };
     }
 
@@ -535,6 +552,8 @@ export class CollectionBuilder {
       rows,
       board: board.columns,
       boardRows: board.extraRows,
+      selectedLists: [container.id],
+      listFacets: this.listFacets(this.containerRows(container.id, true), [container.id]),
     };
   }
 }

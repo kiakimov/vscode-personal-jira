@@ -22,11 +22,32 @@
     | 'assignees'
     | 'reporters'
     | 'sprints'
-    | 'tags'
     | 'personalPriorities';
 
   const filters = $derived(app.view.filters);
-  const options = $derived(filterOptions(app.rows, app.payload?.noteTags ?? []));
+  /** The board also shows cards of other lists, so their values are offered too. */
+  const optionRows = $derived(
+    app.view.mode === 'board' ? [...app.rows, ...(app.payload?.boardRows ?? [])] : app.rows
+  );
+  const options = $derived(filterOptions(optionRows));
+  /** Lists selected in the filter that still exist. Deleted lists are ignored. */
+  const selectedLists = $derived(app.activeFilters.lists ?? []);
+  /**
+   * Lists of the rows plus the selected lists that hold none of them, so an
+   * active list filter can always be seen and cleared.
+   */
+  const listOptions = $derived.by(() => {
+    const result = options.lists.map((list) => ({ id: list.containerId, path: list.path }));
+    for (const id of selectedLists) {
+      const container = app.payload?.containers.find((item) => item.id === id);
+      if (container && !result.some((list) => list.id === id)) {
+        result.push({ id, path: container.path });
+      }
+    }
+    return result;
+  });
+  const listIds = $derived(listOptions.map((list) => list.id));
+  const listLabels = $derived(Object.fromEntries(listOptions.map((list) => [list.id, list.path])));
   const empty = $derived(isEmptyFilter(filters));
   const personalOptions = [...PERSONAL_PRIORITIES, 'none'];
 
@@ -175,13 +196,14 @@
       onchange={(values) => updateList('sprints', values)}
     />
   {/if}
-  {#if options.tags.length}
+  {#if listOptions.length}
     <MultiSelect
-      label="Tags"
-      testId="tags"
-      options={options.tags}
-      selected={filters.tags ?? []}
-      onchange={(values) => updateList('tags', values)}
+      label="Lists"
+      testId="lists"
+      options={listIds}
+      labels={listLabels}
+      selected={selectedLists}
+      onchange={(values) => update('lists', values)}
     />
   {/if}
 

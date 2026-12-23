@@ -17,6 +17,7 @@ export const SYNC_AT = '2026-03-10T09:05:00.000Z';
 /** Container IDs used by the sample data. */
 export const LIST_TODAY = 'list-today';
 export const LIST_LATER = 'list-later';
+export const LIST_PAYMENTS = 'list-payments';
 
 function snapshot(id: string, key: string, fields: Partial<IssueSnapshot> = {}): IssueSnapshot {
   return {
@@ -49,13 +50,30 @@ export function row(
     issue: snapshot(id, key, fields),
     meta,
     placements: source
-      ? [{ containerId: source, path: `Work / ${source === LIST_TODAY ? 'Today' : 'Later'}` }]
+      ? [
+          {
+            containerId: source,
+            path: `Work / ${source === LIST_TODAY ? 'Today' : 'Later'}`,
+            name: source === LIST_TODAY ? 'Today' : 'Later',
+          },
+        ]
       : [],
     ...(source ? { sourceContainerId: source } : {}),
   };
 }
 
-/** Rows of the "Today" list in manual order. */
+/** Adds the "Payments" placement to a row. */
+function alsoInPayments(item: IssueRow): IssueRow {
+  return {
+    ...item,
+    placements: [
+      ...item.placements,
+      { containerId: LIST_PAYMENTS, path: 'Work / Payments', name: 'Payments' },
+    ],
+  };
+}
+
+/** Rows of the "Today" list in manual order. BETA-7 and BETA-8 are also in "Payments". */
 export function todayRows(): IssueRow[] {
   return [
     row(
@@ -67,7 +85,7 @@ export function todayRows(): IssueRow[] {
         statusCategory: 'indeterminate',
         priority: 'Medium',
       },
-      { personalPriority: 'P0', tags: ['focus'] }
+      { personalPriority: 'P0' }
     ),
     row(
       '10002',
@@ -81,19 +99,21 @@ export function todayRows(): IssueRow[] {
       statusCategory: 'done',
       priority: 'Low',
     }),
-    row(
-      '20007',
-      'BETA-7',
-      {
-        summary: 'Payment retry review',
-        status: 'In Review',
-        statusCategory: 'indeterminate',
-        assignee: undefined,
-        priority: 'Medium',
-      },
-      { personalPriority: 'P2', tags: ['focus', 'later-maybe'] }
+    alsoInPayments(
+      row(
+        '20007',
+        'BETA-7',
+        {
+          summary: 'Payment retry review',
+          status: 'In Review',
+          statusCategory: 'indeterminate',
+          assignee: undefined,
+          priority: 'Medium',
+        },
+        { personalPriority: 'P2' }
+      )
     ),
-    row('20008', 'BETA-8', { summary: 'Payment webhook docs', priority: 'Low' }),
+    alsoInPayments(row('20008', 'BETA-8', { summary: 'Payment webhook docs', priority: 'Low' })),
   ];
 }
 
@@ -104,9 +124,8 @@ export function listPayload(overrides: Partial<CollectionPayload> = {}): Collect
     id: `container:${LIST_TODAY}`,
     title: 'Work / Today',
     kind: 'list',
-    selectedTags: [],
-    tagFacets: [],
-    noteTags: ['later-maybe'],
+    selectedLists: [LIST_TODAY],
+    listFacets: [{ containerId: LIST_PAYMENTS, path: 'Work / Payments', count: 2 }],
     manualOrder: true,
     acceptsDrops: true,
     rows,
@@ -126,6 +145,8 @@ export function listPayload(overrides: Partial<CollectionPayload> = {}): Collect
       { id: 'folder-work', kind: 'folder', path: 'Work', parentId: null },
       { id: LIST_TODAY, kind: 'list', path: 'Work / Today', parentId: 'folder-work' },
       { id: LIST_LATER, kind: 'list', path: 'Work / Later', parentId: 'folder-work' },
+      { id: LIST_PAYMENTS, kind: 'list', path: 'Work / Payments', parentId: 'folder-work' },
+      { id: 'smart-1', kind: 'smart', path: 'Smart: Mine', parentId: null },
     ],
     view: defaultViewState(),
     sync: { loading: false, lastSyncAt: SYNC_AT },
@@ -149,17 +170,17 @@ export function statusBoardPayload(): CollectionPayload {
   };
 }
 
-/** A tag selection payload. */
-export function tagsPayload(): CollectionPayload {
+/** An intersection of "Today" and "Payments". */
+export function listsPayload(): CollectionPayload {
   const rows = todayRows()
-    .filter((item) => item.meta.tags?.includes('focus'))
+    .filter((item) => item.placements.some((placement) => placement.containerId === LIST_PAYMENTS))
     .map((item) => ({ ...item, sourceContainerId: undefined }));
   return listPayload({
-    id: 'tags:["focus"]',
-    title: 'Tags: focus',
-    kind: 'tags',
-    selectedTags: ['focus'],
-    tagFacets: [{ tag: 'urgent', count: 1 }],
+    id: `lists:${JSON.stringify([LIST_TODAY, LIST_PAYMENTS])}`,
+    title: 'Work / Today + Work / Payments',
+    kind: 'lists',
+    selectedLists: [LIST_TODAY, LIST_PAYMENTS],
+    listFacets: [{ containerId: LIST_LATER, path: 'Work / Later', count: 1 }],
     manualOrder: false,
     acceptsDrops: false,
     rows,
@@ -174,6 +195,8 @@ export function searchPayload(): CollectionPayload {
     id: 'search',
     title: 'Search Jira',
     kind: 'search',
+    selectedLists: [],
+    listFacets: [],
     manualOrder: false,
     acceptsDrops: false,
     rows: [],

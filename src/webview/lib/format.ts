@@ -14,7 +14,6 @@ export const COLUMN_LABELS: Record<ColumnId, string> = {
   project: 'Project',
   type: 'Type',
   updated: 'Updated',
-  tags: 'Tags',
   lists: 'Lists',
   personalDue: 'Personal due',
   jiraDue: 'Jira due',
@@ -32,7 +31,6 @@ export const DEFAULT_WIDTHS: Partial<Record<ColumnId, number>> = {
   project: 80,
   type: 90,
   updated: 100,
-  tags: 120,
   lists: 160,
   personalDue: 100,
   jiraDue: 100,
@@ -101,8 +99,6 @@ export function cellText(row: IssueRow, column: ColumnId): string {
       return jira ? (issue.issueType ?? '') : '';
     case 'updated':
       return jira ? formatDate(issue.updated) : '';
-    case 'tags':
-      return (meta.tags ?? []).join(', ');
     case 'lists':
       return row.placements.map((placement) => placement.path).join(', ');
     case 'personalDue':

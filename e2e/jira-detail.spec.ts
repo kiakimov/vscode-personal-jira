@@ -2,7 +2,7 @@
  * Detail pane: safe rich text, links, personal edits and focus return.
  */
 import { test, expect } from '@playwright/test';
-import { details, listPayload, LIST_TODAY } from './fixtures/jira-data';
+import { details, listPayload, LIST_PAYMENTS, LIST_TODAY } from './fixtures/jira-data';
 import { expectSent, host, openJira, sentOfType } from './fixtures/jira-page';
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -57,18 +57,15 @@ test('"Only for me" edits send setMeta', async ({ page }) => {
 
   await pane.getByTestId('detail-priority').selectOption('P3');
   await pane.getByTestId('detail-favorite').click();
-  await pane.getByTestId('detail-tag-input').fill('waiting');
-  await pane.getByTestId('detail-tag-input').press('Enter');
   await pane.getByTestId('detail-due').fill('2026-04-01');
   await pane.getByTestId('detail-note').fill('Ask Ada about scope');
   await pane.getByTestId('detail-note').blur();
 
-  await expect.poll(async () => (await sentOfType(page, 'setMeta')).length).toBe(5);
+  await expect.poll(async () => (await sentOfType(page, 'setMeta')).length).toBe(4);
   const patches = (await sentOfType(page, 'setMeta')).map((message) => message.patch);
   expect(patches).toEqual([
     { personalPriority: 'P3' },
     { favorite: true },
-    { tags: ['waiting'] },
     { personalDue: '2026-04-01' },
     { note: 'Ask Ada about scope' },
   ]);
@@ -77,10 +74,8 @@ test('"Only for me" edits send setMeta', async ({ page }) => {
   }
 
   await pane.getByTestId('detail-due-clear').click();
-  await pane.getByTestId('detail-tag-remove-waiting').click();
-  await expect.poll(async () => (await sentOfType(page, 'setMeta')).length).toBe(7);
-  const later = (await sentOfType(page, 'setMeta')).slice(5).map((message) => message.patch);
-  expect(later).toEqual([{ personalDue: null }, { tags: null }]);
+  await expect.poll(async () => (await sentOfType(page, 'setMeta')).length).toBe(5);
+  expect((await sentOfType(page, 'setMeta'))[4].patch).toEqual({ personalDue: null });
 });
 
 test('note is saved after a pause', async ({ page }) => {
@@ -117,15 +112,57 @@ test('placements can be removed and closing returns focus to the row', async ({ 
   await expect(page.getByTestId('selection-count')).toHaveText('1 selected');
 });
 
-test('note tags can be switched in the detail pane', async ({ page }) => {
+test('"In lists" opens a list and adds the issue to a list by name', async ({ page }) => {
   await openJira(page, listPayload());
   await page.getByTestId('row-BETA-7').dblclick();
   const pane = page.getByTestId('detail-pane');
-  await pane.getByTestId('note-toggle-later-maybe').click();
-  await pane.getByTestId('note-toggle-focus').click();
-  const messages = await sentOfType(page, 'setNoteTag');
-  expect(messages).toEqual([
-    { type: 'setNoteTag', tag: 'later-maybe', note: false },
-    { type: 'setNoteTag', tag: 'focus', note: true },
-  ]);
+
+  await pane.getByTestId(`detail-open-list-${LIST_PAYMENTS}`).click();
+  expect(await expectSent(page, 'openLists')).toEqual({
+    type: 'openLists',
+    containerIds: [LIST_PAYMENTS],
+  });
+
+  const options = await pane
+    .locator('#detail-list-paths option')
+    .evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value));
+  expect(options).toEqual(['Work', 'Work / Today', 'Work / Later', 'Work / Payments']);
+
+  const input = pane.getByTestId('detail-add-list-input');
+  await input.fill('Work / Later');
+  await input.press('Enter');
+  expect(await expectSent(page, 'addToListByName')).toEqual({
+    type: 'addToListByName',
+    issueIds: ['20007'],
+    name: 'Work / Later',
+  });
+  await expect(input).toHaveValue('');
+
+  await input.fill('  Reading  ');
+  await pane.getByTestId('detail-add-list').click();
+  await expect.poll(async () => (await sentOfType(page, 'addToListByName')).length).toBe(2);
+  expect((await sentOfType(page, 'addToListByName'))[1]).toEqual({
+    type: 'addToListByName',
+    issueIds: ['20007'],
+    name: 'Reading',
+  });
+});
+
+test('the "Add to list" draft is cleared when another issue opens or the pane closes', async ({
+  page,
+}) => {
+  await openJira(page, listPayload());
+  await page.getByTestId('row-BETA-7').dblclick();
+  const input = page.getByTestId('detail-add-list-input');
+  await input.fill('Draft for BETA-7');
+
+  await page.getByTestId('row-ALPHA-1').click();
+  await expect(page.getByTestId('detail-key')).toHaveText('ALPHA-1');
+  await expect(input).toHaveValue('');
+
+  await input.fill('Draft for ALPHA-1');
+  await page.getByTestId('detail-close').click();
+  await page.getByTestId('row-ALPHA-1').dblclick();
+  await expect(input).toHaveValue('');
+  expect(await sentOfType(page, 'addToListByName')).toHaveLength(0);
 });

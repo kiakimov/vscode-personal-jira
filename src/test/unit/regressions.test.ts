@@ -14,17 +14,17 @@ import {
   deletionFingerprint,
   diffStep,
   emptyDoc,
+  findOrCreateList,
+  migrate,
   moveContainer,
   revertStep,
   setMeta,
-  setNoteTag,
   setView,
-  updateSmartList,
 } from '../../core/personal';
 import { SyncService } from '../../core/SyncService';
 import { JiraClient } from '../../jira/JiraClient';
 import { parseQuery } from '../../jira/query';
-import { tagsCollectionId } from '../../shared/types';
+import { listsCollectionId } from '../../shared/types';
 import { emptyCache, markUnavailable } from '../../store/cache';
 import { LockLostError } from '../../store/DocFile';
 import { ProfileStore } from '../../store/ProfileStore';
@@ -150,40 +150,16 @@ describe('R6: a lost lock stops the write', () => {
   });
 });
 
-describe('R8: note tags stop filtering', () => {
-  it('removes a note tag from filters, smart lists and tag selections', () => {
-    const doc = emptyDoc();
-    const smart = createContainer(doc, { kind: 'smart', name: 'S', parentId: null });
-    updateSmartList(doc, smart, { localFilter: { tags: ['qa', 'x'] } });
-    setView(doc, 'inbox', {
-      filters: { tags: ['qa'] },
-      savedFilters: [{ name: 'Q', filters: { tags: ['qa'] } }],
-    });
-    setMeta(doc, ['1'], { tags: ['qa', 'backend'] });
-    setMeta(doc, ['2'], { tags: ['backend'] });
-
-    setNoteTag(doc, 'qa', true);
-
-    expect(doc.views.inbox.filters.tags).toEqual([]);
-    expect(doc.views.inbox.savedFilters[0].filters.tags).toEqual([]);
-    expect(doc.containers[0].localFilter?.tags).toEqual(['x']);
-    const builder = new CollectionBuilder(doc, emptyCache());
-    expect(
-      builder
-        .collection(tagsCollectionId(['qa', 'backend']))!
-        .rows.map((row) => row.issue.id)
-        .sort()
-    ).toEqual(['1', '2']);
-  });
-});
-
 describe('R9: board of a computed collection', () => {
   it('shows only issues of the collection in chosen list columns', () => {
     const doc = emptyDoc();
     const list = createContainer(doc, { kind: 'list', name: 'L', parentId: null });
     addIssues(doc, list, ['1', '2'], null);
-    setMeta(doc, ['1'], { tags: ['t'] });
-    const id = tagsCollectionId(['t']);
+    const other = createContainer(doc, { kind: 'list', name: 'O', parentId: null });
+    addIssues(doc, other, ['1'], null);
+    const third = createContainer(doc, { kind: 'list', name: 'T', parentId: null });
+    addIssues(doc, third, ['1'], null);
+    const id = listsCollectionId([other, third]);
     setView(doc, id, { mode: 'board', boardColumns: [list] });
     const data = new CollectionBuilder(doc, emptyCache()).collection(id)!;
     expect(data.board[0].issueIds).toEqual(['1']);
@@ -221,5 +197,93 @@ describe('R15: the other window sees changes without a manual reload', () => {
     await first.personal.update((doc) => setMeta(doc, ['1'], { favorite: true }));
     await seen;
     expect(second.personal.current.meta['1'].favorite).toBe(true);
+  });
+});
+
+describe('lists review (second round)', () => {
+  it('R1: refuses every ambiguous list name or path', () => {
+    const doc = emptyDoc();
+    createContainer(doc, { kind: 'list', name: 'Today', parentId: null });
+    createContainer(doc, { kind: 'list', name: 'TODAY', parentId: null });
+    expect(() => findOrCreateList(doc, 'today')).toThrow(/Several/);
+    const work = createContainer(doc, { kind: 'folder', name: 'Work', parentId: null });
+    createContainer(doc, { kind: 'list', name: 'Review', parentId: work });
+    createContainer(doc, { kind: 'list', name: 'Work / Review', parentId: null });
+    expect(() => findOrCreateList(doc, 'Work / Review')).toThrow(/Several/);
+    const smart = createContainer(doc, { kind: 'smart', name: 'Hot', parentId: null });
+    expect(findOrCreateList(doc, 'Hot')).not.toBe(smart);
+  });
+
+  it('R2: counts a folder facet with its nested lists, like the intersection it opens', () => {
+    const doc = emptyDoc();
+    const work = createContainer(doc, { kind: 'folder', name: 'Work', parentId: null });
+    const today = createContainer(doc, { kind: 'list', name: 'Today', parentId: work });
+    const backend = createContainer(doc, { kind: 'list', name: 'Backend', parentId: null });
+    addIssues(doc, backend, ['1', '2'], null);
+    addIssues(doc, work, ['1'], null);
+    addIssues(doc, today, ['2'], null);
+    const builder = new CollectionBuilder(doc, emptyCache());
+    const facet = builder
+      .collection(containerCollectionId(backend))!
+      .listFacets.find((item) => item.containerId === work);
+    expect(facet?.count).toBe(2);
+    expect(builder.collection(listsCollectionId([backend, work]))!.rows).toHaveLength(2);
+    // Facets of a folder use its nested rows, even with "Include nested" off.
+    const folderFacet = builder
+      .collection(containerCollectionId(work))!
+      .listFacets.find((item) => item.containerId === backend);
+    expect(folderFacet?.count).toBe(2);
+    // Folders above the open list cannot narrow it and are not offered.
+    expect(
+      builder.collection(containerCollectionId(today))!.listFacets.map((item) => item.containerId)
+    ).toEqual([backend]);
+  });
+
+  it('R4: drops sort, widths and views of the removed tags column', () => {
+    const doc = migrate({
+      schemaVersion: 1,
+      views: {
+        inbox: {
+          columns: ['tags'],
+          sort: { column: 'tags', direction: 'asc' },
+          columnWidths: { tags: 90, key: 80 },
+        },
+        'tags:["a"]': { mode: 'board' },
+      },
+    });
+    expect(doc.views.inbox.columns).toEqual([
+      'personalPriority',
+      'key',
+      'summary',
+      'jiraPriority',
+      'status',
+      'assignee',
+    ]);
+    expect(doc.views.inbox.sort).toBeNull();
+    expect(doc.views.inbox.columnWidths).toEqual({ key: 80 });
+    expect(Object.keys(doc.views)).toEqual(['inbox']);
+    expect(migrate(structuredClone(doc))).toEqual(doc);
+  });
+
+  it('R6: ignores deleted lists in filters and smart list conditions', () => {
+    const doc = emptyDoc();
+    const list = createContainer(doc, { kind: 'list', name: 'L', parentId: null });
+    addIssues(doc, list, ['1'], null);
+    setView(doc, 'all', {
+      filters: { lists: ['deleted'] },
+      savedFilters: [{ name: 'S', filters: { lists: ['deleted', list] } }],
+    });
+    const builder = new CollectionBuilder(doc, emptyCache());
+    expect(builder.view('all').filters.lists).toEqual([]);
+    expect(builder.view('all').savedFilters[0].filters.lists).toEqual([list]);
+  });
+
+  it('R9: keeps the list name next to its path', () => {
+    const doc = emptyDoc();
+    const list = createContainer(doc, { kind: 'list', name: 'Design / QA', parentId: null });
+    addIssues(doc, list, ['1'], null);
+    expect(new CollectionBuilder(doc, emptyCache()).row('1').placements).toEqual([
+      { containerId: list, path: 'Design / QA', name: 'Design / QA' },
+    ]);
   });
 });

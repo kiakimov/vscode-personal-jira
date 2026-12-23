@@ -22,7 +22,7 @@
   import ColumnMenu from './ColumnMenu.svelte';
   import Icon from './Icon.svelte';
   import PersonalBadge from './PersonalBadge.svelte';
-  import TagChip from './TagChip.svelte';
+  import RowChips from './RowChips.svelte';
 
   let { compact = false }: { compact?: boolean } = $props();
 
@@ -35,6 +35,7 @@
   const showHandles = $derived(Boolean(app.payload?.manualOrder));
   const blocked = $derived(app.reorderBlockedReason);
   const canReorder = $derived(blocked === null);
+  const showSummary = $derived(view.columns.includes('summary'));
 
   /** Visible rows with unique keys. A folder with nested lists can show one issue twice. */
   const entries = $derived.by(() => {
@@ -397,6 +398,7 @@
   >
     {#each entries as { row, key } (key)}
       {@const id = row.issue.id}
+      {@const chips = app.chipPlacements(row)}
       <div
         class={rowClass(row)}
         role="row"
@@ -431,12 +433,8 @@
         <span role="gridcell" class="cell-summary" title={row.issue.summary}>
           {row.issue.unavailable ? '' : row.issue.summary}
         </span>
-        {#if row.meta.tags?.length}
-          <span role="gridcell" class="cell-tags">
-            {#each row.meta.tags as tag (tag)}
-              <TagChip {tag} />
-            {/each}
-          </span>
+        {#if chips.length}
+          <span role="gridcell" class="cell-lists"><RowChips placements={chips} /></span>
         {/if}
         {#if !row.issue.unavailable}
           <span role="gridcell" class="cell-meta">
@@ -496,6 +494,7 @@
     <tbody>
       {#each entries as { row, key } (key)}
         {@const id = row.issue.id}
+        {@const chips = app.chipPlacements(row)}
         <tr
           class={rowClass(row)}
           tabindex={tabStop === id ? 0 : -1}
@@ -528,12 +527,23 @@
                 />
               </td>
             {:else if column === 'key'}
-              <td class="cell-key">{@render keyCell(row)}</td>
-            {:else if column === 'tags'}
-              <td class="cell-tags">
-                {#each row.meta.tags ?? [] as tag (tag)}
-                  <TagChip {tag} />
-                {/each}
+              <td class="cell-key">
+                {#if showSummary}
+                  {@render keyCell(row)}
+                {:else}
+                  <!-- Without the Summary column the list chips go to the Key cell. -->
+                  <div class="cell-flex">
+                    <span class="cell-text">{@render keyCell(row)}</span>
+                    <RowChips placements={chips} />
+                  </div>
+                {/if}
+              </td>
+            {:else if column === 'summary'}
+              <td class:muted={row.issue.unavailable}>
+                <div class="cell-flex">
+                  <span class="cell-text" title={cellText(row, column)}>{cellText(row, column)}</span>
+                  <RowChips placements={chips} />
+                </div>
               </td>
             {:else if column === 'jiraPriority'}
               <td>
@@ -749,12 +759,31 @@
     flex: none;
   }
 
-  .compact .cell-summary {
-    flex: 1;
+  .cell-flex {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .cell-text {
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .compact .cell-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .compact .cell-lists {
+    flex: 0 0 auto;
+    display: inline-flex;
   }
 
   .compact .cell-meta {

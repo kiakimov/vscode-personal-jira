@@ -66,8 +66,6 @@ export interface PersonalMeta {
   personalPriority?: PersonalPriority;
   /** Personal star mark. */
   favorite?: boolean;
-  /** Personal tags. */
-  tags?: string[];
   /** Personal note. It is not a Jira comment. */
   note?: string;
   /** Personal due date (YYYY-MM-DD). */
@@ -139,8 +137,8 @@ export interface FilterState {
   updatedWithinDays?: UpdatedFilter;
   /** Personal priorities. "none" matches issues without a personal priority. */
   personalPriorities?: Array<PersonalPriority | 'none'>;
-  /** Personal tags. */
-  tags?: string[];
+  /** Folders or lists (container IDs) that hold the issue. */
+  lists?: string[];
   /** Whether the issue has a manual placement. */
   placement?: PlacementFilter;
   /** Personal due date condition. */
@@ -160,7 +158,6 @@ export const COLUMN_IDS = [
   'project',
   'type',
   'updated',
-  'tags',
   'lists',
   'personalDue',
   'jiraDue',
@@ -242,35 +239,41 @@ export type BuiltinCollectionId = 'inbox' | 'assigned' | 'all' | 'favorites' | '
 
 /**
  * Collection ID shown in the editor tab.
- * `tags:<json array>` selects issues that have all listed personal tags.
+ * `lists:<json array>` selects issues that are in all listed folders or lists.
  */
-export type CollectionId = BuiltinCollectionId | `container:${string}` | `tags:${string}`;
+export type CollectionId = BuiltinCollectionId | `container:${string}` | `lists:${string}`;
 
-/** Collection ID of a tag selection. */
-export function tagsCollectionId(tags: string[]): CollectionId {
-  return `tags:${JSON.stringify([...new Set(tags)].sort((a, b) => a.localeCompare(b)))}`;
+/**
+ * Collection ID for a selection of folders or lists.
+ * One container opens the container itself; several open their intersection.
+ */
+export function listsCollectionId(containerIds: string[]): CollectionId {
+  const ids = [...new Set(containerIds)].sort();
+  return ids.length === 1 ? `container:${ids[0]}` : `lists:${JSON.stringify(ids)}`;
 }
 
-/** Tags of a tag selection collection, or undefined for other collections. */
-export function collectionTags(collectionId: string): string[] | undefined {
-  if (!collectionId.startsWith('tags:')) {
+/** Container IDs of an intersection collection, or undefined for other collections. */
+export function collectionLists(collectionId: string): string[] | undefined {
+  if (!collectionId.startsWith('lists:')) {
     return undefined;
   }
   try {
-    const value: unknown = JSON.parse(collectionId.slice('tags:'.length));
+    const value: unknown = JSON.parse(collectionId.slice('lists:'.length));
     return Array.isArray(value)
-      ? value.filter((tag): tag is string => typeof tag === 'string')
+      ? value.filter((id): id is string => typeof id === 'string')
       : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** A tag that can narrow the current tag selection. */
-export interface TagFacet {
-  /** Tag name. */
-  tag: string;
-  /** Number of issues in the current selection that also have this tag. */
+/** Another folder or list that can narrow the current selection. */
+export interface ListFacet {
+  /** Container ID. */
+  containerId: string;
+  /** Container path, for example "Work / Today". */
+  path: string;
+  /** Number of issues in the current selection that are also in this container. */
   count: number;
 }
 
@@ -280,6 +283,8 @@ export interface PlacementInfo {
   containerId: string;
   /** Container path, for example "Work / Today". */
   path: string;
+  /** Container name as entered. It may itself contain " / ". */
+  name: string;
 }
 
 /** One issue row prepared for the UI. */
@@ -340,19 +345,18 @@ export interface CollectionPayload {
   /** Collection title. */
   title: string;
   /** Collection kind. */
-  kind: BuiltinCollectionId | ContainerKind | 'tags';
-  /** Selected tags of a tag selection (kind "tags"). */
-  selectedTags: string[];
+  kind: BuiltinCollectionId | ContainerKind | 'lists';
   /**
-   * Grouping tags that the rows of a tag selection also have, with counts.
-   * Choosing one narrows the selection. Empty for other kinds.
+   * Selected folders or lists: the container itself for kinds "folder" and
+   * "list", all intersected containers for kind "lists", empty otherwise.
    */
-  tagFacets: TagFacet[];
+  selectedLists: string[];
   /**
-   * Tags marked "not for grouping". They stay visible on issues as short
-   * notes but do not appear in tag navigation, facets or filters.
+   * Other folders and lists that hold rows of the current folder, list or
+   * intersection, with counts. Choosing one narrows the selection. Empty for
+   * other kinds.
    */
-  noteTags: string[];
+  listFacets: ListFacet[];
   /** True when rows have a manual order that the user can change. */
   manualOrder: boolean;
   /** True when issues can be dropped into this collection. */

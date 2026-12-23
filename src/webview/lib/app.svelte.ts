@@ -145,8 +145,36 @@ class AppState {
     return this.payload.kind === 'search' ? (this.search?.rows ?? []) : this.payload.rows;
   });
 
+  /** IDs of all personal folders and lists that still exist. */
+  containerIds = $derived(
+    new Set((this.payload?.containers ?? []).map((container) => container.id))
+  );
+
+  /**
+   * Filters as applied locally. A list filter ignores folders and lists that
+   * no longer exist; a filter left with no existing list is dropped.
+   */
+  activeFilters = $derived.by<FilterState>(() => {
+    const filters = this.view.filters;
+    if (!filters.lists?.length) {
+      return filters;
+    }
+    const lists = filters.lists.filter((id) => this.containerIds.has(id));
+    if (lists.length === filters.lists.length) {
+      return filters;
+    }
+    const next: FilterState = { ...filters, lists };
+    if (lists.length === 0) {
+      delete next.lists;
+    }
+    return next;
+  });
+
+  /** Lists that are open now (the collection itself or an intersection). */
+  openLists = $derived(new Set(this.payload?.selectedLists ?? []));
+
   /** Rows after sorting and filtering, in display order. */
-  visibleRows = $derived(applyFilters(sortRows(this.rows, this.view.sort), this.view.filters));
+  visibleRows = $derived(applyFilters(sortRows(this.rows, this.view.sort), this.activeFilters));
 
   /** Visible issue IDs in display order, without duplicates. */
   visibleIds = $derived([...new Set(this.visibleRows.map((row) => row.issue.id))]);
@@ -168,9 +196,6 @@ class AppState {
     }
     return map;
   });
-
-  /** Tags marked "not for grouping". */
-  noteTags = $derived(new Set(this.payload?.noteTags ?? []));
 
   /** True when the collection is a personal folder or list. */
   isContainer = $derived(this.payload?.kind === 'list' || this.payload?.kind === 'folder');
@@ -375,6 +400,11 @@ class AppState {
       rows: reorderRows(this.payload.rows, issueIds, beforeIssueId),
     };
     send({ type: 'reorder', containerId: this.containerId, issueIds, beforeIssueId });
+  }
+
+  /** Placements shown as chips: the lists that are open now are left out. */
+  chipPlacements(row: IssueRow): IssueRow['placements'] {
+    return row.placements.filter((placement) => !this.openLists.has(placement.containerId));
   }
 
   /**

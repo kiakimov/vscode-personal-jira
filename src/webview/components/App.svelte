@@ -18,7 +18,7 @@
   import Icon from './Icon.svelte';
   import IssueList from './IssueList.svelte';
   import SearchBar from './SearchBar.svelte';
-  import TagBar from './TagBar.svelte';
+  import ListBar from './ListBar.svelte';
 
   let scroller = $state<HTMLElement>();
   let paneWidth = $state(420);
@@ -94,8 +94,8 @@
   {:else}
     <Header />
 
-    {#if payload.kind === 'tags'}
-      <TagBar />
+    {#if payload.kind === 'lists' || ((payload.kind === 'folder' || payload.kind === 'list') && payload.listFacets.length > 0)}
+      <ListBar />
     {/if}
     {#if payload.kind === 'search'}
       <SearchBar />

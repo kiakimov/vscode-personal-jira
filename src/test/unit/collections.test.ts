@@ -5,15 +5,8 @@ import {
   containerCollectionId,
   smartQueryId,
 } from '../../core/collections';
-import {
-  addIssues,
-  createContainer,
-  emptyDoc,
-  setMeta,
-  setNoteTag,
-  setView,
-} from '../../core/personal';
-import { tagsCollectionId, type IssueSnapshot } from '../../shared/types';
+import { addIssues, createContainer, emptyDoc, setMeta, setView } from '../../core/personal';
+import { listsCollectionId, type IssueSnapshot } from '../../shared/types';
 import { emptyCache, type CacheDoc } from '../../store/cache';
 
 function issue(id: string, key: string, patch: Partial<IssueSnapshot> = {}): IssueSnapshot {
@@ -172,34 +165,36 @@ describe('CollectionBuilder', () => {
     expect(loaded.acceptsDrops).toBe(false);
   });
 
-  it('selects issues by all tags and offers the remaining tags as facets', () => {
+  it('intersects lists and offers the other lists of the issues as facets', () => {
     const doc = emptyDoc();
-    setMeta(doc, ['1'], { tags: ['backend', 'urgent', 'waiting-for-qa'] });
-    setMeta(doc, ['2'], { tags: ['backend', 'docs'], personalPriority: 'P0' });
-    setMeta(doc, ['3'], { tags: ['frontend', 'urgent'] });
-    setNoteTag(doc, 'waiting-for-qa', true);
+    const work = createContainer(doc, { kind: 'folder', name: 'Work', parentId: null });
+    const today = createContainer(doc, { kind: 'list', name: 'Today', parentId: work });
+    const backend = createContainer(doc, { kind: 'list', name: 'Backend', parentId: null });
+    const docs = createContainer(doc, { kind: 'list', name: 'Docs', parentId: null });
+    addIssues(doc, today, ['1', '2'], null);
+    addIssues(doc, backend, ['1', '2', '3'], null);
+    addIssues(doc, docs, ['2'], null);
     const builder = new CollectionBuilder(
       doc,
       cacheWith([issue('1', 'A-1'), issue('2', 'A-2'), issue('3', 'A-3')], [])
     );
 
-    const backend = builder.collection(tagsCollectionId(['backend']))!;
-    expect(backend.kind).toBe('tags');
-    expect(backend.rows.map((row) => row.issue.id)).toEqual(['2', '1']);
-    expect(backend.tagFacets).toEqual([
-      { tag: 'docs', count: 1 },
-      { tag: 'urgent', count: 1 },
+    const list = builder.collection(containerCollectionId(backend))!;
+    expect(list.selectedLists).toEqual([backend]);
+    expect(list.listFacets).toEqual([
+      { containerId: work, path: 'Work', count: 2 },
+      { containerId: today, path: 'Work / Today', count: 2 },
+      { containerId: docs, path: 'Docs', count: 1 },
     ]);
 
-    const narrowed = builder.collection(tagsCollectionId(['urgent', 'backend']))!;
-    expect(narrowed.rows.map((row) => row.issue.id)).toEqual(['1']);
-    expect(narrowed.selectedTags).toEqual(['backend', 'urgent']);
-    expect(builder.groupingTags().map((facet) => facet.tag)).toEqual([
-      'backend',
-      'docs',
-      'frontend',
-      'urgent',
-    ]);
-    expect(backend.noteTags).toEqual(['waiting-for-qa']);
+    // A folder counts with its nested lists.
+    const both = builder.collection(listsCollectionId([backend, work]))!;
+    expect(both.kind).toBe('lists');
+    expect(both.manualOrder).toBe(false);
+    expect(both.rows.map((row) => row.issue.id).sort()).toEqual(['1', '2']);
+    const narrowed = builder.collection(listsCollectionId([backend, work, docs]))!;
+    expect(narrowed.rows.map((row) => row.issue.id)).toEqual(['2']);
+    expect(builder.count(listsCollectionId([backend, docs]))).toBe(1);
+    expect(listsCollectionId([backend])).toBe(containerCollectionId(backend));
   });
 });

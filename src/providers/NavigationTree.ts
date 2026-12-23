@@ -14,15 +14,13 @@ import {
   membershipsOf,
   moveContainer,
   moveIssues,
-  setMeta,
 } from '../core/personal';
-import { tagsCollectionId, type BuiltinCollectionId, type Container } from '../shared/types';
+import type { BuiltinCollectionId, Container } from '../shared/types';
 
 /** A node of the navigation tree. */
 export type NavNode =
   | { type: 'builtin'; id: BuiltinCollectionId }
-  | { type: 'section'; id: 'tags' | 'folders' | 'smart' }
-  | { type: 'tag'; tag: string }
+  | { type: 'section'; id: 'folders' | 'smart' }
   | { type: 'container'; id: string }
   | { type: 'issue'; issueId: string; containerId: string };
 
@@ -59,16 +57,9 @@ export class NavigationTree
     if (!node) {
       return [
         ...BUILTINS.map((item) => ({ type: 'builtin' as const, id: item.id })),
-        { type: 'section', id: 'tags' },
         { type: 'section', id: 'folders' },
         { type: 'section', id: 'smart' },
       ];
-    }
-    if (node.type === 'section' && node.id === 'tags') {
-      return (this.app.builder()?.groupingTags() ?? []).map((facet) => ({
-        type: 'tag',
-        tag: facet.tag,
-      }));
     }
     if (node.type === 'section') {
       return childrenOf(doc, null)
@@ -105,9 +96,6 @@ export class NavigationTree
     if (node.type === 'issue') {
       return { type: 'container', id: node.containerId };
     }
-    if (node.type === 'tag') {
-      return { type: 'section', id: 'tags' };
-    }
     if (node.type === 'container') {
       const container = doc.containers.find((item) => item.id === node.id);
       if (!container) {
@@ -142,27 +130,10 @@ export class NavigationTree
         return item;
       }
       case 'section': {
-        const titles = { tags: 'Tags', folders: 'My folders', smart: 'Smart lists' };
+        const titles = { folders: 'My folders', smart: 'Smart lists' };
         const item = new vscode.TreeItem(titles[node.id], vscode.TreeItemCollapsibleState.Expanded);
         item.id = `section:${node.id}`;
         item.contextValue = `section.${node.id}`;
-        if (node.id === 'tags') {
-          item.tooltip =
-            'Personal tags. Open a tag, then narrow the selection with the other tags of its issues.';
-        }
-        return item;
-      }
-      case 'tag': {
-        const item = new vscode.TreeItem(node.tag, vscode.TreeItemCollapsibleState.None);
-        item.id = `tag:${node.tag}`;
-        item.iconPath = new vscode.ThemeIcon('tag');
-        item.description = String(builder?.count(tagsCollectionId([node.tag])) ?? 0);
-        item.contextValue = 'tag';
-        item.command = {
-          command: 'jiraPersonal.openCollection',
-          title: 'Open',
-          arguments: [tagsCollectionId([node.tag])],
-        };
         return item;
       }
       case 'container': {
@@ -263,16 +234,6 @@ export class NavigationTree
     const containers = nodes.filter(
       (node): node is Extract<NavNode, { type: 'container' }> => node.type === 'container'
     );
-
-    if (target.type === 'tag') {
-      await this.app.mutate(undefined, (current) => {
-        for (const node of issues) {
-          const tags = current.meta[node.issueId]?.tags ?? [];
-          setMeta(current, [node.issueId], { tags: [...tags, target.tag] });
-        }
-      });
-      return;
-    }
 
     if (issues.length && (target.type === 'container' || target.type === 'issue')) {
       const toId = target.type === 'issue' ? target.containerId : target.id;
