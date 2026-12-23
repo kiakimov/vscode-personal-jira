@@ -1,4 +1,6 @@
 # Development files
+.code-review-graph/**
+test-results/**
 .vscode/**
 .vscode-test/**
 src/**
@@ -9,20 +11,16 @@ node_modules/**
 .prettierrc
 .mocharc.json
 tsconfig.json
-tsconfig.e2e.json
 tsconfig.e2e-playwright.json
 tsconfig.eslint.json
 tsconfig.webview.json
 eslint.config.mjs
 scripts/**
 vitest.config.mts
-vitest.cdp.config.mts
 vite.webview.config.mts
 svelte.config.mjs
 *.vsix
 
-# Backlog (development task tracking)
-backlog/**
 
 # Documentation / AI agent configs (not needed in extension)
 docs/**

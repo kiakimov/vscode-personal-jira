@@ -3,32 +3,88 @@
 [![VS Code 1.110+](https://img.shields.io/badge/VS%20Code-1.110%2B-blue.svg)](https://code.visualstudio.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-> **Status:** work in progress. The Jira integration is not implemented yet. The current build still contains the original Backlog.md views, which create and edit local Markdown tasks. They will be adapted to Jira step by step.
+Organize Jira issues your own way inside VS Code. Put them in personal folders and lists, tag them, set your own priority and switch between a table, a compact list, a board and a calendar. Your team keeps seeing the original data in Jira.
 
-Organize Jira issues your own way inside VS Code.
+- **Jira is the only source of issues.** You add existing issues by search, key or link. The extension never creates issues.
+- **Jira is read-only.** The extension never changes priority, rank, status, sprint, labels, assignee, descriptions or comments. Use **Open in Jira** to change an issue.
+- **Your organization is private.** Folders, lists, order, personal priorities, notes, tags and view settings stay in the extension storage on your host. They do not go to Jira, Git, project files, team settings or Settings Sync.
 
-Target principles:
+## Features
 
-- **Jira is the only source of issues.** You add existing issues by search, key or link. The extension does not create local tasks.
-- **Jira is read-only.** The extension never changes priority, rank, status, sprint, labels, assignee, descriptions or comments.
-- **Your organization is private.** Folders, lists, order, personal priorities, notes and tags stay in the extension storage on your host. They do not go to Jira, Git, project files or Settings Sync.
-
-## Planned features
-
-- Inbox with your open assigned issues.
-- Personal folders and lists with manual order. One issue can be in several lists.
-- Personal priority (P0–P3) shown next to the Jira priority.
-- Table, compact list and Kanban views of the same collection.
-- Smart lists based on saved JQL and local conditions.
+- **Inbox** — your open assigned issues that you have not placed yet.
+- **Assigned to me** — the full result of the assigned query, placed or not.
+- **All my lists** and **Favorites** — every placed issue once, and your starred issues.
+- **Tags** — click a tag to see its issues, then narrow the selection with the other tags of these issues. Mark a tag as a _note tag_ to use it as a short note: it stays on the issue but does not appear in tag navigation or filters.
+- **My folders** — nested folders and lists with manual order. One issue can be in several lists. Moving one placement keeps the others.
+- **Smart lists** — saved JQL plus local conditions. Local conditions never go to Jira.
+- **Search Jira** — by key, link, text or JQL (`jql: …`), across projects and assignees you can see.
+- **Personal priority P0–P3** next to the Jira priority. Both are shown as text.
+- **Views** — table (columns, widths, sorting, "My order"), compact list, Kanban board (columns are your lists; Option/Alt + drag adds a copy) and a calendar of personal due dates.
+- **Undo** for moves and removed placements. Every drag-and-drop has a menu or keyboard alternative.
 
 ## Installation
 
-Build and install a local `.vsix`. See [CONTRIBUTING.md](CONTRIBUTING.md#installing-from-source-into-your-main-vs-code).
+Build a `.vsix` and install it:
+
+```bash
+bun install --frozen-lockfile
+bun run build
+bun run package
+code --install-extension "$(pwd)/vscode-personal-jira-$(node -p "require('./package.json').version").vsix" --force
+```
+
+Reload VS Code windows after the installation (`Developer: Reload Window`).
+
+## First run
+
+1. Create an API token at [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens).
+2. Open the **Jira Personal** view in the activity bar and select **Sign in to Jira**.
+3. Enter the site (for example `your-company.atlassian.net`), your email and the token. The token goes to the system keychain through VS Code SecretStorage.
+4. The **Inbox** shows your open assigned issues. Create a folder and lists with the buttons in the view title. Select **Search Jira** to find other issues and add them to a list.
+
+The extension supports Jira Cloud (REST API v3). Jira Data Center is not supported.
+
+## Where your data lives
+
+| Data                                                  | Location                                       |
+| ----------------------------------------------------- | ---------------------------------------------- |
+| Folders, lists, order, priorities, tags, notes, views | `<global storage>/profiles/<id>/personal.json` |
+| Last Jira snapshot (cache)                            | `<global storage>/profiles/<id>/cache.json`    |
+| Site, email and account ID                            | `<global storage>/connection.json`             |
+| API token                                             | VS Code SecretStorage (system keychain)        |
+
+`<global storage>` is the extension's global storage folder on the host that runs the extension. Run **Jira Personal: Show Personal Data Location** to see the exact path. Each Jira site and account has its own profile folder; data of another account is never shown.
+
+**Backup:** copy `personal.json`. **Restore:** close the VS Code windows that use the extension, put the copy back and open VS Code again. A newer schema version is refused instead of being overwritten. An unreadable file is kept next to it as `personal.json.corrupt-<time>`.
+
+**Several windows:** all windows on one host share the same profile. A change in one window appears in the others within about a second. Changes to different issues from two windows do not overwrite each other.
+
+**Remote SSH:** the extension runs on the remote host (`extensionKind: workspace`), so the profile is stored on the remote machine. All remote workspaces of the same remote user share one layout. The local profile and the remote profile are separate folders; they are not merged. The API token is stored by VS Code on the client side, so a direct session on the remote machine needs its own sign-in.
+
+## Read-only guarantee
+
+All Jira requests pass a fixed allowlist in [`src/jira/transport.ts`](src/jira/transport.ts):
+
+- `GET /rest/api/3/myself`, `GET /rest/api/3/field`
+- `POST /rest/api/3/search/jql` (enhanced JQL search; POST carries the query)
+- `POST /rest/api/3/issue/bulkfetch` (read issues by ID; POST carries the ID list)
+- `GET /rest/api/3/issue/{id}`, `GET /rest/api/3/issue/{id}/comment`
+
+Any other method or path is refused before the request is sent. To check it, read the allowlist, or run `bun run test`: the tests use a fake Jira that records every request and assert that no write request was sent in the acceptance scenario.
+
+## Settings
+
+| Setting                               | Default | Description                                                    |
+| ------------------------------------- | ------- | -------------------------------------------------------------- |
+| `jiraPersonal.refreshIntervalMinutes` | `5`     | Refresh while a view is visible. `0` turns the timer off.      |
+| `jiraPersonal.maxIssuesPerQuery`      | `1000`  | Issues loaded per query. Larger results are marked incomplete. |
+
+Both settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" JQL is personal data: change it with **Jira Personal: Change "Assigned to Me" JQL…**.
 
 ## Contributing
 
-Please read the [Contributing Guidelines](CONTRIBUTING.md) for development setup.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+MIT — see [LICENSE](LICENSE).

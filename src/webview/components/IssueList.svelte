@@ -1,0 +1,778 @@
+<!--
+  Table and compact list of issues. Both variants share selection, keyboard
+  navigation and manual reordering. Positions refer to visible rows only.
+-->
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import type { ColumnId, IssueRow, PersonalPriority } from '../../shared/types';
+  import { app } from '../lib/app.svelte';
+  import {
+    cellText,
+    COLUMN_LABELS,
+    DEFAULT_WIDTHS,
+    isTextTarget,
+    JIRA_PRIORITY_HINT,
+  } from '../lib/format';
+  import {
+    beforeIdAt,
+    clickSelection,
+    isNoopMove,
+    keyboardMoveTarget,
+  } from '../lib/order';
+  import ColumnMenu from './ColumnMenu.svelte';
+  import Icon from './Icon.svelte';
+  import PersonalBadge from './PersonalBadge.svelte';
+  import TagChip from './TagChip.svelte';
+
+  let { compact = false }: { compact?: boolean } = $props();
+
+  let listEl = $state<HTMLElement>();
+  let dragIds: string[] = [];
+  let dropTarget = $state<{ id: string; after: boolean } | null>(null);
+  let liveWidths = $state<Partial<Record<ColumnId, number>>>({});
+
+  const view = $derived(app.view);
+  const showHandles = $derived(Boolean(app.payload?.manualOrder));
+  const blocked = $derived(app.reorderBlockedReason);
+  const canReorder = $derived(blocked === null);
+
+  /** Visible rows with unique keys. A folder with nested lists can show one issue twice. */
+  const entries = $derived.by(() => {
+    const seen = new Map<string, number>();
+    return app.visibleRows.map((row) => {
+      const base = `${row.issue.id}:${row.sourceContainerId ?? ''}`;
+      const count = seen.get(base) ?? 0;
+      seen.set(base, count + 1);
+      return { row, key: count ? `${base}:${count}` : base };
+    });
+  });
+
+  /** Issue that owns the roving tab stop. */
+  const tabStop = $derived(
+    app.focused && app.visibleIds.includes(app.focused) ? app.focused : (app.visibleIds[0] ?? null)
+  );
+
+  $effect(() => {
+    void app.focusRequest;
+    const id = untrack(() => app.focused);
+    if (id) {
+      tick().then(() => focusRow(id));
+    }
+  });
+
+  function focusRow(id: string) {
+    const el = listEl?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`);
+    el?.focus();
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function selectedInOrder(): string[] {
+    return app.visibleIds.filter((id) => app.selectedSet.has(id));
+  }
+
+  function moveFocus(id: string, event: KeyboardEvent) {
+    if (event.shiftKey) {
+      const next = clickSelection(
+        { selected: app.selected, anchor: app.anchor ?? app.focused },
+        app.visibleIds,
+        id,
+        { toggle: false, range: true }
+      );
+      app.selected = next.selected;
+      app.anchor = next.anchor;
+    } else if (!(event.metaKey || event.ctrlKey)) {
+      app.selected = [id];
+      app.anchor = id;
+    }
+    app.focused = id;
+    focusRow(id);
+  }
+
+  function keyboardReorder(direction: 1 | -1) {
+    if (blocked) {
+      app.showNotice(blocked);
+      return;
+    }
+    const moving = selectedInOrder();
+    const target = keyboardMoveTarget(app.visibleIds, new Set(moving), direction);
+    if (target === undefined) {
+      return;
+    }
+    app.reorder(moving, target);
+    app.focusRequest++;
+  }
+
+  function openMenuAt(el: HTMLElement, x: number, y: number) {
+    app.menu = { x, y, issueIds: selectedInOrder(), returnFocus: el };
+  }
+
+  function rowKeydown(event: KeyboardEvent, id: string) {
+    if (isTextTarget(event.target)) {
+      return;
+    }
+    const ids = app.visibleIds;
+    const index = ids.indexOf(id);
+    const mod = event.metaKey || event.ctrlKey;
+    const el = event.currentTarget as HTMLElement;
+
+    if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      if (!app.selectedSet.has(id)) {
+        app.selected = [id];
+        app.anchor = id;
+      }
+      keyboardReorder(event.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        event.preventDefault();
+        const next = ids[index + (event.key === 'ArrowDown' ? 1 : -1)];
+        if (next) {
+          moveFocus(next, event);
+        }
+        return;
+      }
+      case 'Home':
+      case 'End': {
+        event.preventDefault();
+        const next = event.key === 'Home' ? ids[0] : ids[ids.length - 1];
+        if (next) {
+          moveFocus(next, event);
+        }
+        return;
+      }
+      case 'Enter':
+        event.preventDefault();
+        if (!app.selectedSet.has(id)) {
+          app.selected = [id];
+          app.anchor = id;
+        }
+        app.openDetails(id);
+        return;
+      case ' ':
+        event.preventDefault();
+        if (mod) {
+          app.selected = clickSelection(app, ids, id, { toggle: true, range: false }).selected;
+        } else {
+          app.selected = [id];
+        }
+        app.anchor = id;
+        return;
+      case 'Backspace':
+        event.preventDefault();
+        app.setPriority(selectedOr(id), null);
+        return;
+      case 'ContextMenu':
+        event.preventDefault();
+        ensureSelected(id);
+        openMenuAt(el, el.getBoundingClientRect().left + 24, el.getBoundingClientRect().bottom);
+        return;
+    }
+
+    if (event.key === 'F10' && event.shiftKey) {
+      event.preventDefault();
+      ensureSelected(id);
+      openMenuAt(el, el.getBoundingClientRect().left + 24, el.getBoundingClientRect().bottom);
+      return;
+    }
+
+    if (mod && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      app.selected = [...ids];
+      return;
+    }
+
+    if (!mod && !event.altKey && /^[0-3]$/.test(event.key)) {
+      event.preventDefault();
+      app.setPriority(selectedOr(id), `P${event.key}` as PersonalPriority);
+    }
+  }
+
+  function selectedOr(id: string): string[] {
+    return app.selectedSet.has(id) ? selectedInOrder() : [id];
+  }
+
+  function ensureSelected(id: string) {
+    if (!app.selectedSet.has(id)) {
+      app.selected = [id];
+      app.anchor = id;
+    }
+    app.focused = id;
+  }
+
+  function rowClick(event: MouseEvent, id: string) {
+    const toggle = event.metaKey || event.ctrlKey;
+    const next = clickSelection(app, app.visibleIds, id, { toggle, range: event.shiftKey });
+    app.selected = next.selected;
+    app.anchor = next.anchor;
+    app.focused = id;
+    if (app.detailId && !toggle && !event.shiftKey && app.detailId !== id) {
+      app.openDetails(id);
+    }
+  }
+
+  function rowContextMenu(event: MouseEvent, id: string) {
+    event.preventDefault();
+    ensureSelected(id);
+    openMenuAt(event.currentTarget as HTMLElement, event.clientX, event.clientY);
+  }
+
+  function dragStart(event: DragEvent, id: string) {
+    if (!canReorder || !event.dataTransfer) {
+      event.preventDefault();
+      return;
+    }
+    // Changing the selection here would show the bulk toolbar and shift rows under the pointer.
+    dragIds = app.selectedSet.has(id) ? selectedInOrder() : [id];
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', dragIds.join(','));
+  }
+
+  function dragOver(event: DragEvent, id: string) {
+    if (dragIds.length === 0 || !event.dataTransfer) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    dropTarget = { id, after: event.clientY > rect.top + rect.height / 2 };
+  }
+
+  function drop(event: DragEvent, id: string) {
+    if (dragIds.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    const index = app.visibleIds.indexOf(id) + (after ? 1 : 0);
+    const moving = dragIds;
+    const before = beforeIdAt(app.visibleIds, index, new Set(moving));
+    dragEnd();
+    if (!isNoopMove(app.visibleIds, moving, before)) {
+      app.reorder(moving, before);
+    }
+  }
+
+  function dragEnd() {
+    dragIds = [];
+    dropTarget = null;
+  }
+
+  function sortBy(column: ColumnId) {
+    const sort = view.sort;
+    if (!sort || sort.column !== column) {
+      app.setView({ sort: { column, direction: 'asc' } });
+    } else if (sort.direction === 'asc') {
+      app.setView({ sort: { column, direction: 'desc' } });
+    } else {
+      app.setView({ sort: null });
+    }
+  }
+
+  function ariaSort(column: ColumnId): 'ascending' | 'descending' | 'none' {
+    if (view.sort?.column !== column) {
+      return 'none';
+    }
+    return view.sort.direction === 'asc' ? 'ascending' : 'descending';
+  }
+
+  function width(column: ColumnId): number | undefined {
+    return liveWidths[column] ?? view.columnWidths[column] ?? DEFAULT_WIDTHS[column];
+  }
+
+  function startResize(event: PointerEvent, column: ColumnId) {
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget as HTMLElement;
+    const header = handle.parentElement as HTMLElement;
+    const startX = event.clientX;
+    const startWidth = header.getBoundingClientRect().width;
+    handle.setPointerCapture(event.pointerId);
+
+    const move = (moveEvent: PointerEvent) => {
+      liveWidths = { ...liveWidths, [column]: Math.max(40, Math.round(startWidth + moveEvent.clientX - startX)) };
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      const final = liveWidths[column];
+      liveWidths = {};
+      if (final !== undefined) {
+        app.setView({ columnWidths: { ...view.columnWidths, [column]: final } });
+      }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+  }
+
+  function rowClass(row: IssueRow): string {
+    const id = row.issue.id;
+    const classes = ['row'];
+    if (app.selectedSet.has(id)) {
+      classes.push('selected');
+    }
+    if (app.detailId === id) {
+      classes.push('open');
+    }
+    if (row.issue.unavailable) {
+      classes.push('unavailable');
+    }
+    if (dropTarget?.id === id) {
+      classes.push(dropTarget.after ? 'drop-after' : 'drop-before');
+    }
+    return classes.join(' ');
+  }
+</script>
+
+{#snippet handle(row: IssueRow)}
+  <span
+    class="grip"
+    class:disabled={!canReorder}
+    aria-disabled={!canReorder}
+    title={blocked ?? 'Drag to reorder (or Alt+Arrow Up/Down)'}
+    data-testid="drag-handle-{row.issue.key}"
+  >
+    <Icon name="grip" size={12} />
+  </span>
+{/snippet}
+
+{#snippet jiraPriority(row: IssueRow)}
+  <span class="jira-priority" title={JIRA_PRIORITY_HINT} data-testid="jira-priority-{row.issue.key}">
+    {row.issue.unavailable ? '' : `Jira: ${row.issue.priority ?? '—'}`}
+  </span>
+{/snippet}
+
+{#snippet keyCell(row: IssueRow)}
+  <span class="key">{row.issue.key}</span>
+  {#if row.meta.favorite}
+    <span class="star" title="Favorite"><Icon name="star-filled" size={11} /></span>
+  {/if}
+  {#if row.issue.unavailable}
+    <span class="unavailable-label">Unavailable</span>
+  {/if}
+{/snippet}
+
+<div class="list-toolbar">
+  {#if view.sort}
+    <span class="muted">
+      Sorted by {COLUMN_LABELS[view.sort.column]} ({view.sort.direction === 'asc' ? 'ascending' : 'descending'})
+    </span>
+  {/if}
+  <button
+    type="button"
+    class="tool"
+    aria-pressed={view.sort === null}
+    data-testid="my-order"
+    title="Show issues in your manual order"
+    onclick={() => app.setView({ sort: null })}
+  >
+    My order
+  </button>
+  {#if !compact}
+    <ColumnMenu />
+  {/if}
+</div>
+
+{#if entries.length === 0}
+  <div class="empty" data-testid="list-empty">
+    {#if app.rows.length > 0}
+      <span>No issues match the filters.</span>
+      <button type="button" class="tool" onclick={() => app.setFilters({})}>Reset filters</button>
+    {:else}
+      <span>No issues.</span>
+    {/if}
+  </div>
+{:else if compact}
+  <div
+    class="compact"
+    role="grid"
+    aria-multiselectable="true"
+    aria-label="Issues"
+    data-testid="compact-list"
+    bind:this={listEl}
+  >
+    {#each entries as { row, key } (key)}
+      {@const id = row.issue.id}
+      <div
+        class={rowClass(row)}
+        role="row"
+        tabindex={tabStop === id ? 0 : -1}
+        aria-selected={app.selectedSet.has(id)}
+        data-row-id={id}
+        data-testid="row-{row.issue.key}"
+        draggable={canReorder}
+        onclick={(event) => rowClick(event, id)}
+        ondblclick={() => app.openDetails(id)}
+        oncontextmenu={(event) => rowContextMenu(event, id)}
+        onkeydown={(event) => rowKeydown(event, id)}
+        onfocus={() => (app.focused = id)}
+        ondragstart={(event) => dragStart(event, id)}
+        ondragover={(event) => dragOver(event, id)}
+        ondragleave={() => (dropTarget = null)}
+        ondrop={(event) => drop(event, id)}
+        ondragend={dragEnd}
+      >
+        {#if showHandles}
+          <span role="gridcell" class="cell-handle">{@render handle(row)}</span>
+        {/if}
+        <span role="gridcell" class="cell-badge">
+          <PersonalBadge
+            priority={row.meta.personalPriority}
+            editable
+            testId="personal-{row.issue.key}"
+            onchange={(priority) => app.setPriority([id], priority)}
+          />
+        </span>
+        <span role="gridcell" class="cell-key">{@render keyCell(row)}</span>
+        <span role="gridcell" class="cell-summary" title={row.issue.summary}>
+          {row.issue.unavailable ? '' : row.issue.summary}
+        </span>
+        {#if row.meta.tags?.length}
+          <span role="gridcell" class="cell-tags">
+            {#each row.meta.tags as tag (tag)}
+              <TagChip {tag} />
+            {/each}
+          </span>
+        {/if}
+        {#if !row.issue.unavailable}
+          <span role="gridcell" class="cell-meta">
+            {@render jiraPriority(row)}
+            <span class="sep" aria-hidden="true">·</span>
+            <span class="muted">{row.issue.status}</span>
+          </span>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{:else}
+  <table
+    class="table"
+    role="grid"
+    aria-multiselectable="true"
+    aria-label="Issues"
+    data-testid="issue-table"
+    bind:this={listEl}
+  >
+    <colgroup>
+      {#if showHandles}
+        <col class="col-handle" />
+      {/if}
+      {#each view.columns as column (column)}
+        <col style:width={width(column) ? `${width(column)}px` : undefined} />
+      {/each}
+    </colgroup>
+    <thead>
+      <tr>
+        {#if showHandles}
+          <th class="th-handle"><span class="visually-hidden">Reorder</span></th>
+        {/if}
+        {#each view.columns as column (column)}
+          <th aria-sort={ariaSort(column)} data-testid="column-{column}">
+            <button
+              type="button"
+              class="sort"
+              title="Sort by {COLUMN_LABELS[column]}"
+              onclick={() => sortBy(column)}
+            >
+              <span class="label">{COLUMN_LABELS[column]}</span>
+              {#if view.sort?.column === column}
+                <Icon name={view.sort.direction === 'asc' ? 'arrow-up' : 'arrow-down'} size={11} />
+              {/if}
+            </button>
+            <span
+              class="resizer"
+              role="presentation"
+              data-testid="resize-{column}"
+              onpointerdown={(event) => startResize(event, column)}
+            ></span>
+          </th>
+        {/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each entries as { row, key } (key)}
+        {@const id = row.issue.id}
+        <tr
+          class={rowClass(row)}
+          tabindex={tabStop === id ? 0 : -1}
+          aria-selected={app.selectedSet.has(id)}
+          data-row-id={id}
+          data-testid="row-{row.issue.key}"
+          draggable={canReorder}
+          onclick={(event) => rowClick(event, id)}
+          ondblclick={() => app.openDetails(id)}
+          oncontextmenu={(event) => rowContextMenu(event, id)}
+          onkeydown={(event) => rowKeydown(event, id)}
+          onfocus={() => (app.focused = id)}
+          ondragstart={(event) => dragStart(event, id)}
+          ondragover={(event) => dragOver(event, id)}
+          ondragleave={() => (dropTarget = null)}
+          ondrop={(event) => drop(event, id)}
+          ondragend={dragEnd}
+        >
+          {#if showHandles}
+            <td class="cell-handle">{@render handle(row)}</td>
+          {/if}
+          {#each view.columns as column (column)}
+            {#if column === 'personalPriority'}
+              <td>
+                <PersonalBadge
+                  priority={row.meta.personalPriority}
+                  editable
+                  testId="personal-{row.issue.key}"
+                  onchange={(priority) => app.setPriority([id], priority)}
+                />
+              </td>
+            {:else if column === 'key'}
+              <td class="cell-key">{@render keyCell(row)}</td>
+            {:else if column === 'tags'}
+              <td class="cell-tags">
+                {#each row.meta.tags ?? [] as tag (tag)}
+                  <TagChip {tag} />
+                {/each}
+              </td>
+            {:else if column === 'jiraPriority'}
+              <td>
+                <span class="jira-priority" title={JIRA_PRIORITY_HINT} data-testid="jira-priority-{row.issue.key}">
+                  {cellText(row, column)}
+                </span>
+              </td>
+            {:else}
+              <td class:muted={row.issue.unavailable} title={cellText(row, column)}>
+                {cellText(row, column)}
+              </td>
+            {/if}
+          {/each}
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{/if}
+
+<style>
+  .list-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 2px 12px;
+  }
+
+  .tool {
+    height: 22px;
+    padding: 0 8px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: 1px solid transparent;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+
+  .tool[aria-pressed='true'] {
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    border-color: var(--vscode-widget-border, transparent);
+  }
+
+  .muted {
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .empty {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 24px 12px;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+
+  .col-handle {
+    width: 22px;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: 24px;
+    padding: 0;
+    text-align: left;
+    font-weight: 600;
+    background: var(--vscode-editor-background);
+    border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+  }
+
+  .sort {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    height: 24px;
+    padding: 0 6px;
+    background: transparent;
+    border: 0;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .sort .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sort:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  .resizer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 5px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .resizer:hover {
+    background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+  }
+
+  td {
+    height: 24px;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .row {
+    cursor: default;
+    outline: none;
+  }
+
+  .row:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  .row.selected {
+    background: var(--vscode-list-inactiveSelectionBackground);
+    color: var(--vscode-list-inactiveSelectionForeground, inherit);
+  }
+
+  .row.selected:focus-within,
+  .row.selected:focus {
+    background: var(--vscode-list-activeSelectionBackground);
+    color: var(--vscode-list-activeSelectionForeground, inherit);
+  }
+
+  .row:focus {
+    outline: 1px solid var(--vscode-list-focusOutline, var(--vscode-focusBorder));
+    outline-offset: -1px;
+  }
+
+  .row.open {
+    box-shadow: inset 2px 0 0 var(--vscode-focusBorder);
+  }
+
+  .row.drop-before {
+    box-shadow: inset 0 2px 0 var(--vscode-focusBorder);
+  }
+
+  .row.drop-after {
+    box-shadow: inset 0 -2px 0 var(--vscode-focusBorder);
+  }
+
+  .cell-handle {
+    width: 22px;
+    padding: 0 0 0 4px;
+  }
+
+  .grip {
+    display: inline-flex;
+    color: var(--vscode-descriptionForeground);
+    cursor: grab;
+  }
+
+  .grip.disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .key {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+  }
+
+  .star {
+    margin-left: 2px;
+    color: var(--vscode-editorWarning-foreground, currentColor);
+  }
+
+  .unavailable-label {
+    margin-left: 6px;
+    padding: 0 4px;
+    border: 1px solid var(--vscode-inputValidation-warningBorder, currentColor);
+    border-radius: 3px;
+    font-size: 11px;
+  }
+
+  .row.unavailable {
+    color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
+  }
+
+  .jira-priority {
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .compact .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 12px 0 4px;
+  }
+
+  .compact .cell-key {
+    flex: none;
+  }
+
+  .compact .cell-summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .compact .cell-meta {
+    flex: none;
+    display: inline-flex;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .sep {
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+</style>

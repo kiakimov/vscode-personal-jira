@@ -15,6 +15,6 @@
     "noEmit": true,
     "types": ["svelte"]
   },
-  "include": ["src/webview/**/*", "src/webview/**/*.svelte", "src/core/types.ts"],
+  "include": ["src/webview/**/*", "src/webview/**/*.svelte", "src/shared/**/*"],
   "exclude": ["node_modules"]
 }

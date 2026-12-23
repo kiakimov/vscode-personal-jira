@@ -1,0 +1,286 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as vscode from 'vscode';
+import { JiraPersonal } from '../../app/JiraPersonal';
+import { containerCollectionId } from '../../core/collections';
+import { addIssues, createContainer, membershipsOf } from '../../core/personal';
+import type { AuthService } from '../../jira/AuthService';
+import { JiraClient } from '../../jira/JiraClient';
+import { JiraPanel } from '../../providers/JiraPanel';
+import { NavigationTree, type NavNode } from '../../providers/NavigationTree';
+import type { HostToWebview, WebviewToHost } from '../../shared/protocol';
+import { FakeJira } from '../fakes/fakeJira';
+
+const SITE = 'https://example.atlassian.net';
+
+interface FakePanel {
+  posted: HostToWebview[];
+  html: string;
+}
+
+function installPanelMock(): FakePanel {
+  const state: FakePanel = { posted: [], html: '' };
+  vi.mocked(vscode.window.createWebviewPanel).mockImplementation(() => {
+    const webview = {
+      cspSource: 'vscode-resource:',
+      asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+      postMessage: vi.fn((message: HostToWebview) => {
+        state.posted.push(message);
+        return Promise.resolve(true);
+      }),
+      onDidReceiveMessage: vi.fn(() => ({ dispose: vi.fn() })),
+      set html(value: string) {
+        state.html = value;
+      },
+      get html() {
+        return state.html;
+      },
+    };
+    return {
+      webview,
+      visible: true,
+      title: '',
+      reveal: vi.fn(),
+      onDidDispose: vi.fn(),
+      dispose: vi.fn(),
+    } as never;
+  });
+  return state;
+}
+
+async function startApp() {
+  const jira = new FakeJira([
+    { id: '101', key: 'ALPHA-1', summary: 'One', assignee: 'acc-me', priority: 'Medium' },
+    { id: '102', key: 'ALPHA-2', summary: 'Two', assignee: 'acc-me' },
+  ]);
+  const client = new JiraClient(jira.transport);
+  const auth = {
+    restore: async () => ({
+      connection: {
+        siteUrl: SITE,
+        email: 'me@example.com',
+        accountId: 'acc-me',
+        displayName: 'Me Example',
+      },
+      client,
+    }),
+  } as unknown as AuthService;
+  const app = new JiraPersonal(
+    auth,
+    mkdtempSync(path.join(tmpdir(), 'jira-personal-views-')),
+    () => ({ maxIssues: 100 })
+  );
+  await app.start();
+  await app.refresh(false);
+  return { app, jira };
+}
+
+let apps: JiraPersonal[] = [];
+
+beforeEach(() => {
+  vi.mocked(vscode.env.openExternal).mockClear();
+  (vscode.window as unknown as { setStatusBarMessage: unknown }).setStatusBarMessage = vi.fn();
+});
+
+afterEach(() => {
+  apps.forEach((app) => app.store?.dispose());
+  apps = [];
+});
+
+describe('JiraPanel', () => {
+  it('applies personal changes and never sends Jira writes', async () => {
+    const panelState = installPanelMock();
+    const { app, jira } = await startApp();
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    const receive = (message: WebviewToHost) =>
+      (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
+    const list = await app.mutate('Create list', (doc) =>
+      createContainer(doc, { kind: 'list', name: 'Today', parentId: null })
+    );
+    const other = await app.mutate('Create list', (doc) =>
+      createContainer(doc, { kind: 'list', name: 'Later', parentId: null })
+    );
+
+    panel.show(containerCollectionId(list!));
+    expect(panelState.html).toContain("default-src 'none'");
+    expect(panelState.html).not.toContain('unsafe-inline');
+
+    await receive({
+      type: 'add',
+      issueIds: ['101', '102'],
+      toContainerId: list!,
+      beforeIssueId: null,
+    });
+    await receive({ type: 'reorder', containerId: list!, issueIds: ['102'], beforeIssueId: '101' });
+    await receive({ type: 'setMeta', issueIds: ['101'], patch: { personalPriority: 'P0' } });
+    await receive({
+      type: 'move',
+      issueIds: ['101'],
+      fromContainerId: list!,
+      toContainerId: other!,
+      beforeIssueId: null,
+    });
+
+    const doc = app.store!.personal.current;
+    expect(membershipsOf(doc, list!).map((item) => item.issueId)).toEqual(['102']);
+    expect(membershipsOf(doc, other!).map((item) => item.issueId)).toEqual(['101']);
+    expect(doc.meta['101'].personalPriority).toBe('P0');
+
+    await receive({ type: 'undo' });
+    expect(membershipsOf(app.store!.personal.current, list!).map((item) => item.issueId)).toEqual([
+      '102',
+      '101',
+    ]);
+
+    await receive({ type: 'setMeta', issueIds: ['101'], patch: { personalPriority: null } });
+    expect(app.store!.personal.current.meta['101']).toBeUndefined();
+
+    const last = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+    expect(last?.type === 'collection' && last.payload.canUndo).toBe(true);
+    expect(jira.writeRequests()).toEqual([]);
+  });
+
+  it('opens only safe external links', async () => {
+    installPanelMock();
+    const { app } = await startApp();
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    const receive = (message: WebviewToHost) =>
+      (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
+    panel.show('inbox');
+
+    await receive({ type: 'openLink', href: 'javascript:alert(1)' });
+    await receive({ type: 'openLink', href: 'command:workbench.action.terminal.new' });
+    expect(vscode.env.openExternal).not.toHaveBeenCalled();
+
+    await receive({ type: 'openLink', href: 'https://example.com/page' });
+    expect(vscode.env.openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a tag selection and loads details on demand', async () => {
+    const panelState = installPanelMock();
+    const { app } = await startApp();
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    const receive = (message: WebviewToHost) =>
+      (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
+    panel.show('inbox');
+    await receive({ type: 'setMeta', issueIds: ['101'], patch: { tags: ['backend', 'urgent'] } });
+
+    await receive({ type: 'openTags', tags: ['backend'] });
+    const collection = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+    expect(collection?.type === 'collection' && collection.payload.kind).toBe('tags');
+    expect(collection?.type === 'collection' && collection.payload.tagFacets).toEqual([
+      { tag: 'urgent', count: 1 },
+    ]);
+
+    await receive({ type: 'loadDetails', issueId: '101' });
+    const details = panelState.posted.find((message) => message.type === 'details');
+    expect(details?.type === 'details' && details.details.url).toBe(`${SITE}/browse/ALPHA-1`);
+  });
+});
+
+describe('JiraPanel after an account change (R1)', () => {
+  it('resets the page and drops late answers of the previous account', async () => {
+    const panelState = installPanelMock();
+    const jira = new FakeJira([{ id: '101', key: 'ALPHA-1', summary: 'One', assignee: 'acc-me' }]);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const transport: typeof jira.transport = async (request) => {
+      if (request.path.startsWith('/rest/api/3/issue/101')) {
+        await gate;
+      }
+      return jira.transport(request);
+    };
+    const client = new JiraClient(transport);
+    const auth = {
+      restore: async () => ({
+        connection: {
+          siteUrl: SITE,
+          email: 'me@example.com',
+          accountId: 'acc-me',
+          displayName: 'Me',
+        },
+        client,
+      }),
+      signOut: vi.fn(async () => undefined),
+    } as unknown as AuthService;
+    const app = new JiraPersonal(
+      auth,
+      mkdtempSync(path.join(tmpdir(), 'jira-personal-r1-')),
+      () => ({ maxIssues: 100 })
+    );
+    apps.push(app);
+    await app.start();
+    await app.refresh(false);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    const receive = (message: WebviewToHost) =>
+      (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
+    panel.show('inbox');
+    const profileBefore = panelState.html.match(/data-profile="([^"]+)"/)?.[1];
+
+    const pending = receive({ type: 'loadDetails', issueId: '101' });
+    await app.signOut();
+    release();
+    await pending;
+
+    expect(panelState.posted.some((message) => message.type === 'details')).toBe(false);
+    expect(panelState.html).toContain('data-profile="signed-out"');
+    expect(profileBefore).not.toBe('signed-out');
+    const last = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+    expect(last?.type === 'collection' && last.payload.signedIn).toBe(false);
+  });
+});
+
+describe('NavigationTree', () => {
+  function transfer(nodes: NavNode[]) {
+    return { get: () => ({ value: nodes }), set: vi.fn() } as unknown as vscode.DataTransfer;
+  }
+
+  it('shows sections and moves issues between lists by drag and drop', async () => {
+    const { app } = await startApp();
+    apps.push(app);
+    const tree = new NavigationTree(app);
+    const today = (await app.mutate('Create', (doc) =>
+      createContainer(doc, { kind: 'list', name: 'Today', parentId: null })
+    ))!;
+    const later = (await app.mutate('Create', (doc) =>
+      createContainer(doc, { kind: 'list', name: 'Later', parentId: null })
+    ))!;
+    const smart = (await app.mutate('Create', (doc) =>
+      createContainer(doc, { kind: 'smart', name: 'Hot', parentId: null })
+    ))!;
+    await app.mutate('Add', (doc) => addIssues(doc, today, ['101'], null));
+
+    expect(
+      tree
+        .getChildren()
+        .map((node) => (node.type === 'builtin' || node.type === 'section' ? node.id : ''))
+    ).toEqual(['inbox', 'assigned', 'all', 'favorites', 'search', 'tags', 'folders', 'smart']);
+    expect(tree.getTreeItem({ type: 'builtin', id: 'inbox' }).description).toBe('1');
+
+    const issueNode: NavNode = { type: 'issue', issueId: '101', containerId: today };
+    await tree.handleDrop({ type: 'container', id: smart }, transfer([issueNode]));
+    expect(membershipsOf(app.store!.personal.current, today).map((item) => item.issueId)).toEqual([
+      '101',
+    ]);
+
+    await tree.handleDrop({ type: 'container', id: later }, transfer([issueNode]));
+    expect(membershipsOf(app.store!.personal.current, later).map((item) => item.issueId)).toEqual([
+      '101',
+    ]);
+    expect(membershipsOf(app.store!.personal.current, today)).toEqual([]);
+
+    await tree.handleDrop(
+      { type: 'tag', tag: 'urgent' },
+      transfer([{ type: 'issue', issueId: '101', containerId: later }])
+    );
+    expect(app.store!.personal.current.meta['101'].tags).toEqual(['urgent']);
+    expect(tree.getChildren({ type: 'section', id: 'tags' })).toEqual([
+      { type: 'tag', tag: 'urgent' },
+    ]);
+  });
+});

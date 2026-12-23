@@ -1,0 +1,258 @@
+/**
+ * Refreshes the local Jira snapshot.
+ *
+ * Only one refresh runs at a time. A failed refresh keeps the last snapshot.
+ * An issue missing from a JQL result is not treated as deleted: issues in
+ * personal lists are read separately by ID.
+ */
+import { JiraError, type JiraClient } from '../jira/JiraClient';
+import { parseQuery } from '../jira/query';
+import type { IssueSnapshot, SyncInfo } from '../shared/types';
+import { markUnavailable, mergeIssues, type CachedQuery } from '../store/cache';
+import type { ProfileStore } from '../store/ProfileStore';
+import { ASSIGNED_QUERY, CollectionBuilder, smartQueryId } from './collections';
+
+/** Result of a search in the "Search Jira" collection. */
+export interface SearchOutcome {
+  /** JQL that ran, if any. */
+  jql?: string;
+  /** Found issue IDs in result order. */
+  ids: string[];
+  /** False when not all pages were loaded. */
+  complete: boolean;
+}
+
+/** Sync settings. */
+export interface SyncOptions {
+  /** Maximum number of issues per query. */
+  maxIssues: () => number;
+  /** Current time. */
+  now?: () => Date;
+}
+
+/** Keeps the local snapshot of Jira data fresh. */
+export class SyncService {
+  private running: Promise<void> | undefined;
+  private queued: Promise<void> | undefined;
+  private status: SyncInfo = { loading: false };
+  private readonly listeners = new Set<(status: SyncInfo) => void>();
+  private readonly authListeners = new Set<() => void>();
+  private readonly now: () => Date;
+
+  constructor(
+    private readonly client: JiraClient,
+    private readonly store: ProfileStore,
+    private readonly options: SyncOptions
+  ) {
+    this.now = options.now ?? (() => new Date());
+    const cache = store.cache.current;
+    this.status = { loading: false, lastSyncAt: cache.lastSyncAt, error: cache.lastError };
+  }
+
+  /** Current status. */
+  get info(): SyncInfo {
+    const cache = this.store.cache.current;
+    return {
+      ...this.status,
+      lastSyncAt: cache.lastSyncAt,
+      error: this.status.loading ? undefined : cache.lastError,
+    };
+  }
+
+  /** Registers a status listener. */
+  onDidChangeStatus(listener: (status: SyncInfo) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Registers a listener for rejected credentials. */
+  onAuthFailure(listener: () => void): () => void {
+    this.authListeners.add(listener);
+    return () => this.authListeners.delete(listener);
+  }
+
+  private setStatus(patch: Partial<SyncInfo>): void {
+    this.status = { ...this.status, ...patch };
+    const info = this.info;
+    this.listeners.forEach((listener) => listener(info));
+  }
+
+  /** True while a refresh runs. */
+  get busy(): boolean {
+    return this.running !== undefined;
+  }
+
+  /**
+   * Starts a refresh. While one runs, a second request queues exactly one
+   * more refresh after it, so a JQL change made meanwhile is loaded too.
+   * Refreshes never overlap.
+   */
+  refresh(): Promise<void> {
+    if (this.running) {
+      this.queued ??= this.running
+        .catch(() => undefined)
+        .then(() => {
+          this.queued = undefined;
+          return this.refresh();
+        });
+      return this.queued;
+    }
+    this.running = this.run().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  private async run(): Promise<void> {
+    this.setStatus({ loading: true, progress: 'Loading assigned issues' });
+    const fetchedAt = this.now().toISOString();
+    try {
+      const doc = this.store.personal.current;
+      const maxIssues = this.options.maxIssues();
+      const queries: Record<string, CachedQuery> = {};
+      const issues: IssueSnapshot[] = [];
+
+      const assigned = await this.client.search(doc.settings.inboxJql, maxIssues, (loaded) =>
+        this.setStatus({ progress: `Loading assigned issues: ${loaded}` })
+      );
+      issues.push(...assigned.issues);
+      queries[ASSIGNED_QUERY] = {
+        jql: doc.settings.inboxJql,
+        ids: assigned.issues.map((issue) => issue.id),
+        complete: assigned.complete,
+        fetchedAt,
+      };
+
+      for (const container of doc.containers) {
+        if (container.kind !== 'smart' || !container.jql) {
+          continue;
+        }
+        this.setStatus({ progress: `Loading smart list "${container.name}"` });
+        try {
+          const result = await this.client.search(container.jql, maxIssues);
+          issues.push(...result.issues);
+          queries[smartQueryId(container.id)] = {
+            jql: container.jql,
+            ids: result.issues.map((issue) => issue.id),
+            complete: result.complete,
+            fetchedAt,
+          };
+        } catch (error) {
+          if (!(error instanceof JiraError) || error.kind !== 'badRequest') {
+            throw error;
+          }
+          queries[smartQueryId(container.id)] = {
+            jql: container.jql,
+            ids: [],
+            complete: false,
+            fetchedAt,
+            error: error.message,
+          };
+        }
+      }
+
+      const loaded = new Set(issues.map((issue) => issue.id));
+      const tracked = new CollectionBuilder(doc, this.store.cache.current)
+        .trackedIds()
+        .filter((id) => !loaded.has(id));
+      let missing: string[] = [];
+      if (tracked.length) {
+        this.setStatus({ progress: `Loading ${tracked.length} issues from your lists` });
+        const fetched = await this.client.fetchByIds(tracked);
+        issues.push(...fetched.issues);
+        missing = fetched.missing;
+      }
+
+      await this.store.cache.update((cache) => {
+        mergeIssues(cache, issues);
+        markUnavailable(cache, missing, fetchedAt);
+        const smartIds = new Set(
+          doc.containers
+            .filter((item) => item.kind === 'smart')
+            .map((item) => smartQueryId(item.id))
+        );
+        for (const id of Object.keys(cache.queries)) {
+          if (id.startsWith('smart:') && !smartIds.has(id)) {
+            delete cache.queries[id];
+          }
+        }
+        // A slower refresh of another window must not replace a newer result.
+        for (const [id, query] of Object.entries(queries)) {
+          if (!cache.queries[id] || cache.queries[id].fetchedAt <= query.fetchedAt) {
+            cache.queries[id] = query;
+          }
+        }
+        if (!cache.lastSyncAt || cache.lastSyncAt <= fetchedAt) {
+          cache.lastSyncAt = fetchedAt;
+          delete cache.lastError;
+        }
+      });
+      this.setStatus({ loading: false, progress: undefined });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Refresh failed.';
+      await this.store.cache
+        .update((cache) => {
+          cache.lastError = message;
+        })
+        .catch(() => undefined);
+      this.setStatus({ loading: false, progress: undefined });
+      if (error instanceof JiraError && error.kind === 'auth') {
+        this.authListeners.forEach((listener) => listener());
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Searches Jira and stores the found snapshots, so the issues can be placed.
+   *
+   * @param input      Key, link, text or JQL.
+   * @param siteUrl    Signed-in site. Links to other sites are refused.
+   * @param onProgress Called with progress text.
+   */
+  async search(
+    input: string,
+    siteUrl: string,
+    onProgress?: (text: string) => void
+  ): Promise<SearchOutcome> {
+    const parsed = parseQuery(input, siteUrl);
+    if (parsed.kind === 'error') {
+      throw new JiraError('badRequest', parsed.message);
+    }
+    if (parsed.kind === 'keys') {
+      const result = await this.client.fetchByIds(parsed.keys);
+      await this.store.cache.update((cache) => mergeIssues(cache, result.issues));
+      if (result.missing.length) {
+        onProgress?.(`Not found or not accessible: ${result.missing.join(', ')}`);
+      }
+      return { ids: result.issues.map((issue) => issue.id), complete: true };
+    }
+    const result = await this.client.search(parsed.jql, this.options.maxIssues(), (loaded) =>
+      onProgress?.(`Loaded ${loaded} issues`)
+    );
+    await this.store.cache.update((cache) => mergeIssues(cache, result.issues));
+    return {
+      jql: parsed.jql,
+      ids: result.issues.map((issue) => issue.id),
+      complete: result.complete,
+    };
+  }
+
+  /** Loads issues by key or ID and stores them. Returns the found IDs. */
+  async fetchIssues(idsOrKeys: string[]): Promise<{ ids: string[]; missing: string[] }> {
+    const result = await this.client.fetchByIds(idsOrKeys);
+    await this.store.cache.update((cache) => mergeIssues(cache, result.issues));
+    return { ids: result.issues.map((issue) => issue.id), missing: result.missing };
+  }
+
+  /**
+   * Handles a failed detail load. A confirmed 404 hides the cached details.
+   */
+  async markIfGone(issueId: string, error: unknown): Promise<void> {
+    if (error instanceof JiraError && error.kind === 'notFound') {
+      await this.store.cache.update((cache) =>
+        markUnavailable(cache, [issueId], this.now().toISOString())
+      );
+    }
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "name": "vscode-backlog.md",
+  "name": "vscode-personal-jira",
   "build": {
     "dockerfile": "Dockerfile",
     // amd64 required for vscode-extension-tester support

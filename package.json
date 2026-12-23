@@ -1,8 +1,8 @@
 {
   "name": "vscode-personal-jira",
-  "displayName": "Backlog.md",
-  "description": "Built-in views for browsing and managing Backlog.md tasks",
-  "version": "0.4.0",
+  "displayName": "Jira Personal",
+  "description": "Organize Jira issues in personal folders, lists and tags. Jira stays read-only.",
+  "version": "0.5.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -15,12 +15,13 @@
     "url": "https://github.com/kiakimov/vscode-personal-jira/issues"
   },
   "keywords": [
-    "backlog",
+    "jira",
+    "atlassian",
+    "issues",
+    "personal",
+    "lists",
     "kanban",
-    "tasks",
-    "todo",
-    "project management",
-    "markdown"
+    "tags"
   ],
   "engines": {
     "vscode": "^1.110.0",
@@ -30,160 +31,501 @@
     "Other",
     "Visualization"
   ],
-  "activationEvents": [
-    "workspaceContains:**/backlog/tasks/*.md",
-    "workspaceContains:**/backlog/config.yml",
-    "workspaceContains:**/backlog/config.yaml",
-    "workspaceContains:**/.backlog/tasks/*.md",
-    "workspaceContains:**/.backlog/config.yml",
-    "workspaceContains:**/.backlog/config.yaml",
-    "workspaceContains:backlog.config.yml"
-  ],
+  "activationEvents": [],
   "main": "./dist/extension.js",
   "contributes": {
-    "configuration": {
-      "title": "Backlog.md",
-      "properties": {
-        "backlog.taskIdDisplay": {
-          "type": "string",
-          "enum": [
-            "full",
-            "number",
-            "hidden"
-          ],
-          "default": "full",
-          "description": "Controls how task IDs are shown in task cards and list rows: full (TASK-123), number (123), or hidden."
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jiraPersonal",
+          "title": "Jira Personal",
+          "icon": "images/jira-personal.svg"
         }
-      }
+      ]
     },
+    "views": {
+      "jiraPersonal": [
+        {
+          "id": "jiraPersonal.navigation",
+          "name": "Navigation",
+          "icon": "images/jira-personal.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "jiraPersonal.navigation",
+        "contents": "Organize Jira issues in personal folders, lists and tags. Jira stays read-only.\n[Sign in to Jira](command:jiraPersonal.signIn)\nThe API token is stored in the system keychain.",
+        "when": "!jiraPersonal.signedIn"
+      }
+    ],
     "commands": [
       {
-        "command": "backlog.init",
-        "title": "Backlog: Initialize Backlog"
+        "command": "jiraPersonal.signIn",
+        "title": "Sign In to Jira",
+        "category": "Jira Personal",
+        "icon": "$(sign-in)"
       },
       {
-        "command": "backlog.openKanban",
-        "title": "Backlog: Open Kanban Board"
+        "command": "jiraPersonal.signOut",
+        "title": "Sign Out",
+        "category": "Jira Personal",
+        "icon": "$(sign-out)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.openTasksInEditor",
-        "title": "Backlog: Open Board in Editor Tab",
-        "icon": "$(link-external)"
+        "command": "jiraPersonal.refresh",
+        "title": "Refresh Jira Data",
+        "category": "Jira Personal",
+        "icon": "$(refresh)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.openTaskList",
-        "title": "Backlog: Open Task List"
+        "command": "jiraPersonal.undo",
+        "title": "Undo Last Placement Change",
+        "category": "Jira Personal",
+        "icon": "$(discard)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.openDashboard",
-        "title": "Backlog: Open Dashboard"
+        "command": "jiraPersonal.open",
+        "title": "Open Editor Tab",
+        "category": "Jira Personal",
+        "icon": "$(window)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.refresh",
-        "title": "Backlog: Refresh",
-        "icon": "$(refresh)"
+        "command": "jiraPersonal.openCollection",
+        "title": "Open Collection",
+        "category": "Jira Personal"
       },
       {
-        "command": "backlog.openTaskDetail",
-        "title": "Backlog: Open Task Detail"
+        "command": "jiraPersonal.search",
+        "title": "Search Jira",
+        "category": "Jira Personal",
+        "icon": "$(search)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.createTask",
-        "title": "Backlog: Create Task",
-        "icon": "$(add)"
+        "command": "jiraPersonal.newFolder",
+        "title": "New Folder",
+        "category": "Jira Personal",
+        "icon": "$(new-folder)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.createMilestone",
-        "title": "Backlog: Create Milestone",
-        "icon": "$(milestone)"
+        "command": "jiraPersonal.newList",
+        "title": "New List",
+        "category": "Jira Personal",
+        "icon": "$(add)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.openMarkdown",
-        "title": "Backlog: Open Task Markdown"
+        "command": "jiraPersonal.newSmartList",
+        "title": "New Smart List",
+        "category": "Jira Personal",
+        "icon": "$(filter)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.showListView",
-        "title": "Switch to List View",
-        "icon": "$(list-flat)"
+        "command": "jiraPersonal.rename",
+        "title": "Rename",
+        "category": "Jira Personal",
+        "icon": "$(edit)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.showKanbanView",
-        "title": "Switch to Kanban View",
-        "icon": "$(layout)"
+        "command": "jiraPersonal.delete",
+        "title": "Delete",
+        "category": "Jira Personal",
+        "icon": "$(trash)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.showDraftsView",
-        "title": "Switch to Drafts View",
-        "icon": "$(edit)"
+        "command": "jiraPersonal.moveContainerTo",
+        "title": "Move to Folder…",
+        "category": "Jira Personal",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.showArchivedView",
-        "title": "Switch to Archived View",
-        "icon": "$(archive)"
+        "command": "jiraPersonal.moveUp",
+        "title": "Move Up",
+        "category": "Jira Personal",
+        "icon": "$(arrow-up)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.showDocsView",
-        "title": "Backlog: Show Documents"
+        "command": "jiraPersonal.moveDown",
+        "title": "Move Down",
+        "category": "Jira Personal",
+        "icon": "$(arrow-down)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.showDecisionsView",
-        "title": "Backlog: Show Decisions"
+        "command": "jiraPersonal.editSmartList",
+        "title": "Edit Smart List…",
+        "category": "Jira Personal",
+        "icon": "$(settings-edit)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.openDocumentDetail",
-        "title": "Backlog: Open Document Detail"
+        "command": "jiraPersonal.addIssue",
+        "title": "Add Issue by Key or Link…",
+        "category": "Jira Personal",
+        "icon": "$(add)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.openDecisionDetail",
-        "title": "Backlog: Open Decision Detail"
+        "command": "jiraPersonal.removeFromList",
+        "title": "Remove from This List",
+        "category": "Jira Personal",
+        "icon": "$(close)",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.selectBacklog",
-        "title": "Backlog: Select Active Backlog"
+        "command": "jiraPersonal.moveIssueTo",
+        "title": "Move to…",
+        "category": "Jira Personal",
+        "enablement": "jiraPersonal.signedIn"
       },
       {
-        "command": "backlog.setupAgentIntegration",
-        "title": "Backlog: Set Up Agent Integration"
+        "command": "jiraPersonal.addIssueAlsoTo",
+        "title": "Add Also to…",
+        "category": "Jira Personal",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.setPersonalPriority",
+        "title": "Set Personal Priority…",
+        "category": "Jira Personal",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.toggleFavorite",
+        "title": "Toggle Favorite",
+        "category": "Jira Personal",
+        "icon": "$(star-empty)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.addTag",
+        "title": "Add Personal Tag…",
+        "category": "Jira Personal",
+        "icon": "$(tag)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.openInJira",
+        "title": "Open in Jira",
+        "category": "Jira Personal",
+        "icon": "$(link-external)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.renameTag",
+        "title": "Rename Tag",
+        "category": "Jira Personal",
+        "icon": "$(edit)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.deleteTag",
+        "title": "Remove Tag from All Issues",
+        "category": "Jira Personal",
+        "icon": "$(trash)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.markNoteTag",
+        "title": "Use as Note Tag (Not for Grouping)",
+        "category": "Jira Personal",
+        "icon": "$(note)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.manageNoteTags",
+        "title": "Choose Note Tags…",
+        "category": "Jira Personal",
+        "icon": "$(note)",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.setAssignedJql",
+        "title": "Change \"Assigned to Me\" JQL…",
+        "category": "Jira Personal",
+        "enablement": "jiraPersonal.signedIn"
+      },
+      {
+        "command": "jiraPersonal.showStorage",
+        "title": "Show Personal Data Location",
+        "category": "Jira Personal",
+        "icon": "$(folder-opened)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "backlog.openTasksInEditor",
-          "when": "view == backlog.kanban",
+          "command": "jiraPersonal.search",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
           "group": "navigation@1"
-        }
-      ]
-    },
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "backlog",
-          "title": "Backlog",
-          "icon": "$(checklist)"
-        }
-      ]
-    },
-    "views": {
-      "backlog": [
-        {
-          "type": "webview",
-          "id": "backlog.kanban",
-          "name": "Tasks",
-          "icon": "images/view-kanban.svg"
         },
         {
-          "type": "webview",
-          "id": "backlog.taskPreview",
-          "name": "Details",
-          "icon": "images/view-task-preview.svg",
-          "visibility": "visible"
+          "command": "jiraPersonal.newList",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "navigation@2"
+        },
+        {
+          "command": "jiraPersonal.newFolder",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "navigation@3"
+        },
+        {
+          "command": "jiraPersonal.refresh",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "navigation@4"
+        },
+        {
+          "command": "jiraPersonal.open",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "navigation@5"
+        },
+        {
+          "command": "jiraPersonal.newSmartList",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "1_create"
+        },
+        {
+          "command": "jiraPersonal.manageNoteTags",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "2_tags"
+        },
+        {
+          "command": "jiraPersonal.setAssignedJql",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "3_settings"
+        },
+        {
+          "command": "jiraPersonal.showStorage",
+          "when": "view == jiraPersonal.navigation",
+          "group": "3_settings"
+        },
+        {
+          "command": "jiraPersonal.signIn",
+          "when": "view == jiraPersonal.navigation",
+          "group": "4_account"
+        },
+        {
+          "command": "jiraPersonal.signOut",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "4_account"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "jiraPersonal.newList",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^(container\\.folder|section\\.folders)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "jiraPersonal.newFolder",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^(container\\.folder|section\\.folders)$/",
+          "group": "1_create@2"
+        },
+        {
+          "command": "jiraPersonal.newList",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^(container\\.folder|section\\.folders)$/",
+          "group": "1_create@1"
+        },
+        {
+          "command": "jiraPersonal.newSmartList",
+          "when": "view == jiraPersonal.navigation && viewItem == section.smart",
+          "group": "inline@1"
+        },
+        {
+          "command": "jiraPersonal.addIssue",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^container\\.(folder|list)$/",
+          "group": "1_create@3"
+        },
+        {
+          "command": "jiraPersonal.rename",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^container\\./",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "jiraPersonal.editSmartList",
+          "when": "view == jiraPersonal.navigation && viewItem == container.smart",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "jiraPersonal.moveContainerTo",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^container\\.(folder|list)$/",
+          "group": "2_edit@3"
+        },
+        {
+          "command": "jiraPersonal.moveUp",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^container\\./",
+          "group": "3_order@1"
+        },
+        {
+          "command": "jiraPersonal.moveDown",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^container\\./",
+          "group": "3_order@2"
+        },
+        {
+          "command": "jiraPersonal.delete",
+          "when": "view == jiraPersonal.navigation && viewItem =~ /^container\\./",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "jiraPersonal.openInJira",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "inline@1"
+        },
+        {
+          "command": "jiraPersonal.openInJira",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "1_open@1"
+        },
+        {
+          "command": "jiraPersonal.setPersonalPriority",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "2_personal@1"
+        },
+        {
+          "command": "jiraPersonal.toggleFavorite",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "2_personal@2"
+        },
+        {
+          "command": "jiraPersonal.addTag",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "2_personal@3"
+        },
+        {
+          "command": "jiraPersonal.moveIssueTo",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "3_place@1"
+        },
+        {
+          "command": "jiraPersonal.addIssueAlsoTo",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "3_place@2"
+        },
+        {
+          "command": "jiraPersonal.removeFromList",
+          "when": "view == jiraPersonal.navigation && viewItem == issue",
+          "group": "3_place@3"
+        },
+        {
+          "command": "jiraPersonal.renameTag",
+          "when": "view == jiraPersonal.navigation && viewItem == tag",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "jiraPersonal.markNoteTag",
+          "when": "view == jiraPersonal.navigation && viewItem == tag",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "jiraPersonal.deleteTag",
+          "when": "view == jiraPersonal.navigation && viewItem == tag",
+          "group": "9_delete@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "jiraPersonal.openCollection",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.rename",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.delete",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.moveContainerTo",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.moveUp",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.moveDown",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.editSmartList",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.removeFromList",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.moveIssueTo",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.addIssueAlsoTo",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.setPersonalPriority",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.toggleFavorite",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.addTag",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.openInJira",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.renameTag",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.deleteTag",
+          "when": "false"
+        },
+        {
+          "command": "jiraPersonal.markNoteTag",
+          "when": "false"
         }
       ]
+    },
+    "configuration": {
+      "title": "Jira Personal",
+      "properties": {
+        "jiraPersonal.refreshIntervalMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 1440,
+          "scope": "machine",
+          "description": "Refresh Jira data every N minutes while a Jira Personal view is visible. 0 turns the timer off."
+        },
+        "jiraPersonal.maxIssuesPerQuery": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 50,
+          "maximum": 5000,
+          "scope": "machine",
+          "description": "Maximum number of issues loaded per JQL query. Larger results are marked as incomplete."
+        }
+      }
     }
   },
   "scripts": {
-    "backlog": "./node_modules/.bin/backlog",
     "compile": "bun scripts/build.ts",
     "compile:webview": "vite build --config vite.webview.config.mts",
     "watch": "bun scripts/build.ts --watch",
@@ -191,11 +533,8 @@
     "build": "bun run build:css && bun run compile:webview && bun run compile",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "bun run build && tsc -p tsconfig.e2e.json && bash scripts/run-e2e.sh",
-    "test:cdp": "bun run build && bash scripts/run-cdp-tests.sh",
     "test:playwright": "playwright test",
     "test:playwright:ui": "playwright test --ui",
-    "demo:cross-branch-setup": "bash scripts/setup-cross-branch-demo.sh",
     "webview:serve": "vite",
     "check:engines": "bun scripts/check-engine-version.ts",
     "lint": "eslint src e2e",
@@ -207,11 +546,9 @@
     "licenses:generate": "bash scripts/generate-licenses.sh",
     "licenses:check": "bash scripts/check-licenses.sh",
     "depcheck": "depcheck",
-    "ci": "bun run check:engines && bun run lint && bun run typecheck && bun run depcheck && bun run licenses:check && bun run test && bun run build && bun run test:playwright && bun run test:cdp && bun run test:e2e",
+    "ci": "bun run check:engines && bun run lint && bun run typecheck && bun run depcheck && bun run licenses:check && bun run test && bun run build && bun run test:playwright",
     "update:actions": "bunx actions-up@v2.1.0 --min-age 7",
     "update:skills": "bunx skills@1.10.1 update --project --yes",
-    "screenshots": "bash scripts/screenshots/run.sh",
-    "screenshots:validate": "bun scripts/screenshots/validate.ts",
     "release": "release-it",
     "prepare": "husky"
   },
@@ -229,46 +566,37 @@
     "@release-it/keep-a-changelog": "^8",
     "@sveltejs/vite-plugin-svelte": "^7",
     "@tailwindcss/cli": "^4.3.5",
-    "@types/chai": "^5.2.3",
-    "@types/js-yaml": "^4.0.9",
-    "@types/mocha": "^10.0.10",
     "@types/node": "^25.9.12",
     "@types/proper-lockfile": "^4.1.4",
     "@types/vscode": "1.110.0",
-    "backlog.md": "2.0.5",
-    "chai": "^6.3.0",
+    "@vscode/vsce": "^4.1.1",
     "depcheck": "^1.4.7",
-    "dompurify": "3.5.1",
     "esbuild": "^0.28",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "generate-license-file": "^4.2.5",
     "husky": "^9.1.7",
-    "jsdom": "^31",
     "lint-staged": "^17",
-    "oxipng-bin": "^1.0.0",
     "prettier": "^3.10.2",
     "release-it": "^21",
-    "sharp": "^0.35",
     "svelte-check": "^4.8.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0",
     "typescript-eslint": "^8.74.0",
     "vite": "^8",
-    "vitest": "^5",
-    "vscode-extension-tester": "^8.31.0"
+    "vitest": "^5"
   },
   "dependencies": {
-    "github-slugger": "^2.0.0",
-    "gray-matter": "^4.0.3",
-    "js-yaml": "^4.3.2",
-    "marked": "^18",
-    "mdast-util-from-markdown": "2.1.0",
-    "mdast-util-to-string": "4.0.0",
-    "mermaid": "^11.17.2",
     "proper-lockfile": "^4.1.2",
-    "svelte": "^5.60.2",
-    "tiny-markdown-editor": "0.2.28",
-    "yaml": "2.9.1"
+    "svelte": "^5.60.2"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
   }
 }

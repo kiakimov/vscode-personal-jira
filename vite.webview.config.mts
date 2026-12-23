@@ -32,13 +32,10 @@ export default defineConfig({
     emptyOutDir: false, // Don't delete styles.css from Tailwind
     rolldownOptions: {
       input: {
-        tasks: resolve(import.meta.dirname, 'src/webview/entries/tasks.ts'),
-        'task-preview': resolve(import.meta.dirname, 'src/webview/entries/task-preview.ts'),
-        'task-detail': resolve(import.meta.dirname, 'src/webview/entries/task-detail.ts'),
-        'content-detail': resolve(import.meta.dirname, 'src/webview/entries/content-detail.ts'),
+        jira: resolve(import.meta.dirname, 'src/webview/entries/jira.ts'),
       },
       output: {
-        // Output as [name].js (e.g., tasks.js, dashboard.js)
+        // Output as [name].js (e.g., jira.js)
         entryFileNames: '[name].js',
         // Put shared chunks in a chunks directory
         chunkFileNames: 'chunks/[name]-[hash].js',
@@ -52,16 +49,5 @@ export default defineConfig({
     sourcemap: true,
     // Minify for production
     minify: true,
-    // Mermaid (~600 kB core + sub-diagrams) is lazy-imported from
-    // src/webview/lib/mermaid.ts and only fetched when a task contains
-    // a ```mermaid block, so it never blocks initial webview paint.
-    // Raise the warning threshold to silence expected noise.
-    chunkSizeWarningLimit: 700,
-  },
-  resolve: {
-    alias: {
-      // Allow imports from src/core types
-      '@core': resolve(import.meta.dirname, 'src/core'),
-    },
   },
 });

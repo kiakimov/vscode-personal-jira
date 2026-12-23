@@ -26,14 +26,6 @@ export default tseslint.config(
     },
   },
   {
-    ignores: [
-      'dist/',
-      'node_modules/',
-      'out/',
-      '*.js',
-      '*.cjs',
-      'src/test/e2e/',
-      'src/webview/**/*.svelte',
-    ],
+    ignores: ['dist/', 'node_modules/', 'out/', '*.js', '*.cjs', 'src/webview/**/*.svelte'],
   }
 );
