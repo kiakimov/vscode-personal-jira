@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -30,7 +30,9 @@
     "Other",
     "Visualization"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -446,7 +448,7 @@
           "minimum": 0,
           "maximum": 1440,
           "scope": "machine",
-          "description": "Refresh Jira data every N minutes while a Jira Personal view is visible. All windows on this host share one refresh per interval. 0 turns the timer off."
+          "description": "Refresh Jira data every N minutes while a Jira Personal view is visible, or always while Notifications are on. All windows on this host share one refresh per interval. 0 turns the timer off."
         },
         "jiraPersonal.maxIssuesPerQuery": {
           "type": "number",
@@ -461,7 +463,7 @@
           "default": true,
           "scope": "machine",
           "order": 10,
-          "description": "Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in. Off: no change detection, no history requests, no badge. Collected notifications are kept."
+          "description": "Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in. Off: no change detection, no history requests, no badge. Collected notifications are kept. While on, Jira is refreshed in the background even when no Jira Personal view is open."
         },
         "jiraPersonal.notifications.showPopups": {
           "type": "boolean",

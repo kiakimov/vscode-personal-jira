@@ -4,7 +4,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollectionBuilder } from '../../core/collections';
 import { SyncService } from '../../core/SyncService';
 import { JiraClient } from '../../jira/JiraClient';
@@ -186,5 +186,52 @@ describe('review regressions of the shared refresh', () => {
     expect(await b.sync.refreshIfDue(INTERVAL)).toBe(false);
     await a.store.cache.reload();
     expect(a.store.cache.current.revision).toBe(revision);
+  });
+});
+
+describe('lease of a long refresh', () => {
+  it('R1: renews the lease, so another window does not start a refresh meanwhile', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'jira-personal-shared-'));
+    const jira = new FakeJira([{ id: '1', key: 'A-1', summary: 'First', assignee: 'acc-me' }]);
+    const b = await openWindow(root, jira);
+    const store = new ProfileStore(root, { siteUrl: SITE, accountId: jira.me });
+    await store.open();
+    stores.push(store);
+    // Window A waits for Jira (for example after HTTP 429) until the test lets it go.
+    let release = () => {};
+    let started = () => {};
+    const waiting = new Promise<void>((resolve) => (started = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow: typeof jira.transport = async (request) => {
+      started();
+      await gate;
+      return jira.transport(request);
+    };
+    let renew: (() => Promise<void>) | undefined;
+    const stop = vi.fn();
+    const a = new SyncService(new JiraClient(slow, { now: clock }), store, {
+      maxIssues: () => 1000,
+      now: clock,
+      leaseTimer: (callback) => {
+        renew = callback;
+        return stop;
+      },
+    });
+
+    const running = a.refreshIfDue(60_000);
+    await waiting;
+    // Past the first lease and the recent-attempt window of a 1-minute interval.
+    time += 3 * 60_000;
+    await renew!();
+    await b.store.cache.reload();
+    expect(await b.sync.refreshIfDue(60_000)).toBe(false);
+
+    release();
+    expect(await running).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(store.cache.current.refreshLease).toBeUndefined();
+    // A late renewal after the end does not bring the lease back.
+    await renew!();
+    expect(store.cache.current.refreshLease).toBeUndefined();
   });
 });

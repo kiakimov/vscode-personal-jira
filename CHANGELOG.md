@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in (reporter, watcher), newest first, one entry per issue, until you dismiss it. Entries are unread until you open the issue or mark them as read; the activity bar badge counts unread entries; an optional VS Code pop-up announces new ones. Changed issues are marked in all views. Personal data moves to schema 4.
+- Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in (reporter, watcher), newest first, one entry per issue, until you dismiss it. Entries are unread until you open the issue or mark them as read; the activity bar badge counts unread entries; an optional VS Code pop-up announces new ones. The extension starts with VS Code. While Notifications are on, it refreshes Jira in the background, also with every view closed; otherwise only while a view is visible. Changed issues are marked in all views. Personal data moves to schema 4.
 - Jira Personal: organize Jira Cloud issues in personal folders, lists and smart lists.
 - Inbox, Assigned to me, All my lists, Favorites and Search Jira (key, link, text or JQL).
 - Lists work as labels: list chips on every issue, list intersections with facets of the other lists, and adding an issue to a list by name from the issue details.

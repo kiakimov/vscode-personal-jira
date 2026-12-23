@@ -77,12 +77,12 @@ Any other method or path is refused before the request is sent. To check it, rea
 
 ## Settings
 
-| Setting                                 | Default | Description                                                                                                                                                    |
-| --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `jiraPersonal.refreshIntervalMinutes`   | `5`     | Refresh while a view is visible. One window refreshes per interval for all windows. `0` turns the timer off; the start-up check then uses a 5-minute interval. |
-| `jiraPersonal.maxIssuesPerQuery`        | `1000`  | Issues loaded per query. Larger results are marked incomplete.                                                                                                 |
-| `jiraPersonal.notifications.enabled`    | `true`  | Notifications. Off: no change detection, no history requests, no badge. Collected notifications are kept.                                                      |
-| `jiraPersonal.notifications.showPopups` | `true`  | A VS Code pop-up for new notifications (focused window only). Works only when Notifications are on.                                                            |
+| Setting                                 | Default | Description                                                                                                                                                                                          |
+| --------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jiraPersonal.refreshIntervalMinutes`   | `5`     | Refresh while a view is visible, or always while Notifications are on. One window refreshes per interval for all windows. `0` turns the timer off; the start-up check then uses a 5-minute interval. |
+| `jiraPersonal.maxIssuesPerQuery`        | `1000`  | Issues loaded per query. Larger results are marked incomplete.                                                                                                                                       |
+| `jiraPersonal.notifications.enabled`    | `true`  | Notifications. On: Jira is refreshed in the background, also with every view closed. Off: no change detection, no history requests, no badge. Collected notifications are kept.                      |
+| `jiraPersonal.notifications.showPopups` | `true`  | A VS Code pop-up for new notifications (focused window only). Works only when Notifications are on.                                                                                                  |
 
 All settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" and involved issues JQL are personal data: change them with **Jira Personal: Change "Assigned to Me" JQL…** and **Jira Personal: Change Involved Issues JQL (Notifications)…**.
 

@@ -44,6 +44,18 @@ export interface SyncOptions {
   now?: () => Date;
   /** Whether the "Notifications" flow is on. Off: no change detection and no history requests. */
   updatesEnabled?: () => boolean;
+  /**
+   * Calls `renew` regularly while a refresh runs and returns a function that
+   * stops it. Default: every half of the lease time.
+   */
+  leaseTimer?: (renew: () => Promise<void>) => () => void;
+}
+
+/** Default lease renewal: a timer that does not keep the process alive. */
+function defaultLeaseTimer(renew: () => Promise<void>): () => void {
+  const timer = setInterval(() => void renew(), LEASE_MS / 2);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 /** Keeps the local snapshot of Jira data fresh. */
@@ -191,6 +203,11 @@ export class SyncService {
       throw error;
     }
     this.setStatus({ loading: true, error: undefined, progress: 'Loading assigned issues' });
+    // A refresh can outlast the lease, for example while Jira asks to wait
+    // (HTTP 429). Renewing it keeps other windows from starting their own.
+    const stopRenewal = (this.options.leaseTimer ?? defaultLeaseTimer)(() =>
+      this.renewLease().catch(() => undefined)
+    );
     try {
       // Changes that a failed write left pending are stored first.
       await this.deliverPending().catch(() => undefined);
@@ -416,7 +433,26 @@ export class SyncService {
         this.authListeners.forEach((listener) => listener());
       }
       throw error;
+    } finally {
+      stopRenewal();
     }
+  }
+
+  /** Extends the lease of this window. A lease that another window took over stays. */
+  private async renewLease(): Promise<void> {
+    await this.store.cache.update(
+      (cache) => {
+        if (cache.refreshLease?.owner !== this.owner) {
+          return false;
+        }
+        cache.refreshLease = {
+          owner: this.owner,
+          until: new Date(this.now().getTime() + LEASE_MS).toISOString(),
+        };
+        return true;
+      },
+      { write: (renewed) => renewed }
+    );
   }
 
   /**

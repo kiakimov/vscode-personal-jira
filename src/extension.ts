@@ -501,7 +501,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   });
 
-  // Refresh on a timer while a view is visible. Runs never overlap, and only
+  // Refresh on a timer while a view is visible, or always while Notifications
+  // are on, so they arrive with every view closed. Runs never overlap, and only
   // one window of the profile refreshes per interval.
   let timer: NodeJS.Timeout | undefined;
   const schedule = () => {
@@ -512,7 +513,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     timer =
       minutes > 0
         ? setInterval(() => {
-            if (panel.visible || treeView.visible) {
+            if (app.updatesEnabled || panel.visible || treeView.visible) {
               void app.refreshIfDue();
             }
           }, minutes * 60_000)
@@ -521,6 +522,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   schedule();
   context.subscriptions.push(
     { dispose: () => timer && clearInterval(timer) },
+    // The extension starts with VS Code; a view opened later shows fresh data.
+    treeView.onDidChangeVisibility((event) => {
+      if (event.visible) {
+        void app.refreshIfDue();
+      }
+    }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('jiraPersonal')) {
         schedule();
