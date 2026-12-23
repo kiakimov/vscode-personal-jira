@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).
 - Start Jira Personal as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.
 
 ### Removed
