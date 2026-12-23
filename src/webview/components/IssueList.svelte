@@ -22,6 +22,8 @@
   import ColumnMenu from './ColumnMenu.svelte';
   import Icon from './Icon.svelte';
   import PersonalBadge from './PersonalBadge.svelte';
+  import ChangeLine from './ChangeLine.svelte';
+  import ChangeMarker from './ChangeMarker.svelte';
   import RowChips from './RowChips.svelte';
 
   let { compact = false }: { compact?: boolean } = $props();
@@ -35,7 +37,23 @@
   const showHandles = $derived(Boolean(app.payload?.manualOrder));
   const blocked = $derived(app.reorderBlockedReason);
   const canReorder = $derived(blocked === null);
-  const showSummary = $derived(view.columns.includes('summary'));
+  /** Column that shows the list chips and, in Updated, the change line. */
+  const lineColumn = $derived(
+    view.columns.includes('summary')
+      ? 'summary'
+      : view.columns.includes('key')
+        ? 'key'
+        : (view.columns[0] ?? null)
+  );
+  /** Column that shows the change marker: Key, or the first shown column. */
+  const markerColumn = $derived(
+    view.columns.includes('key') ? 'key' : (view.columns[0] ?? null)
+  );
+
+  /** True for columns that show plain text, which gets a tooltip. */
+  function plainColumn(column: ColumnId): boolean {
+    return !['personalPriority', 'key', 'jiraPriority'].includes(column);
+  }
 
   /** Visible rows with unique keys. A folder with nested lists can show one issue twice. */
   const entries = $derived.by(() => {
@@ -166,6 +184,12 @@
         event.preventDefault();
         app.setPriority(selectedOr(id), null);
         return;
+      case 'Delete':
+        if (app.isUpdated) {
+          event.preventDefault();
+          dismissAndFocusNext(selectedOr(id));
+        }
+        return;
       case 'ContextMenu':
         event.preventDefault();
         ensureSelected(id);
@@ -180,6 +204,15 @@
       return;
     }
 
+    if (event.shiftKey && !mod && !event.altKey && event.key.toLowerCase() === 'u') {
+      const ids = selectedOr(id);
+      if (app.hasUpdates(ids)) {
+        event.preventDefault();
+        app.toggleRead(ids);
+      }
+      return;
+    }
+
     if (mod && event.key.toLowerCase() === 'a') {
       event.preventDefault();
       app.selected = [...ids];
@@ -190,6 +223,22 @@
       event.preventDefault();
       app.setPriority(selectedOr(id), `P${event.key}` as PersonalPriority);
     }
+  }
+
+  /** Dismisses rows of the Updated collection and keeps keyboard focus in the list. */
+  function dismissAndFocusNext(ids: string[]) {
+    const removed = new Set(ids);
+    const visible = app.visibleIds;
+    const last = Math.max(...ids.map((value) => visible.indexOf(value)));
+    const next =
+      visible.slice(last + 1).find((value) => !removed.has(value)) ??
+      [...visible.slice(0, last)].reverse().find((value) => !removed.has(value)) ??
+      null;
+    app.dismissUpdates(ids);
+    app.selected = next ? [next] : [];
+    app.anchor = next;
+    app.focused = next;
+    app.focusRequest++;
   }
 
   function selectedOr(id: string): string[] {
@@ -349,12 +398,56 @@
 
 {#snippet keyCell(row: IssueRow)}
   <span class="key">{row.issue.key}</span>
+  {#if row.update}
+    <ChangeMarker update={row.update} issueKey={row.issue.key} />
+  {/if}
   {#if row.meta.favorite}
     <span class="star" title="Favorite"><Icon name="star-filled" size={11} /></span>
   {/if}
   {#if row.issue.unavailable}
     <span class="unavailable-label">Unavailable</span>
   {/if}
+{/snippet}
+
+{#snippet cellContent(row: IssueRow, column: ColumnId)}
+  {#if column === 'personalPriority'}
+    <PersonalBadge
+      priority={row.meta.personalPriority}
+      editable
+      testId="personal-{row.issue.key}"
+      onchange={(priority) => app.setPriority([row.issue.id], priority)}
+    />
+  {:else if column === 'key'}
+    {@render keyCell(row)}
+  {:else if column === 'jiraPriority'}
+    <span class="jira-priority" title={JIRA_PRIORITY_HINT} data-testid="jira-priority-{row.issue.key}">
+      {cellText(row, column)}
+    </span>
+  {:else}
+    {cellText(row, column)}
+  {/if}
+{/snippet}
+
+{#snippet dismissButton(row: IssueRow)}
+  <button
+    type="button"
+    class="dismiss"
+    aria-label="Dismiss from Updated"
+    title="Dismiss from Updated (Delete). Jira is not changed."
+    data-testid="dismiss-update-{row.issue.key}"
+    onclick={(event) => {
+      event.stopPropagation();
+      app.dismissUpdates([row.issue.id]);
+    }}
+    ondblclick={(event) => event.stopPropagation()}
+    onkeydown={(event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.stopPropagation();
+      }
+    }}
+  >
+    <Icon name="x" size={12} />
+  </button>
 {/snippet}
 
 <div class="list-toolbar">
@@ -383,6 +476,8 @@
     {#if app.rows.length > 0}
       <span>No issues match the filters.</span>
       <button type="button" class="tool" onclick={() => app.setFilters({})}>Reset filters</button>
+    {:else if app.isUpdated}
+      <span>No changes. Issues that change in Jira appear here until you dismiss them.</span>
     {:else}
       <span>No issues.</span>
     {/if}
@@ -430,9 +525,19 @@
           />
         </span>
         <span role="gridcell" class="cell-key">{@render keyCell(row)}</span>
-        <span role="gridcell" class="cell-summary" title={row.issue.summary}>
+        <span
+          role="gridcell"
+          class="cell-summary"
+          class:unread={row.update?.unread}
+          title={row.issue.summary}
+        >
           {row.issue.unavailable ? '' : row.issue.summary}
         </span>
+        {#if app.isUpdated && row.update}
+          <span role="gridcell" class="cell-change">
+            <ChangeLine update={row.update} issueKey={row.issue.key} />
+          </span>
+        {/if}
         {#if chips.length}
           <span role="gridcell" class="cell-lists"><RowChips placements={chips} /></span>
         {/if}
@@ -442,6 +547,9 @@
             <span class="sep" aria-hidden="true">·</span>
             <span class="muted">{row.issue.status}</span>
           </span>
+        {/if}
+        {#if app.isUpdated}
+          <span role="gridcell" class="cell-dismiss">{@render dismissButton(row)}</span>
         {/if}
       </div>
     {/each}
@@ -462,6 +570,9 @@
       {#each view.columns as column (column)}
         <col style:width={width(column) ? `${width(column)}px` : undefined} />
       {/each}
+      {#if app.isUpdated}
+        <col class="col-dismiss" />
+      {/if}
     </colgroup>
     <thead>
       <tr>
@@ -489,6 +600,9 @@
             ></span>
           </th>
         {/each}
+        {#if app.isUpdated}
+          <th class="th-dismiss"><span class="visually-hidden">Dismiss</span></th>
+        {/if}
       </tr>
     </thead>
     <tbody>
@@ -517,46 +631,43 @@
             <td class="cell-handle">{@render handle(row)}</td>
           {/if}
           {#each view.columns as column (column)}
-            {#if column === 'personalPriority'}
-              <td>
-                <PersonalBadge
-                  priority={row.meta.personalPriority}
-                  editable
-                  testId="personal-{row.issue.key}"
-                  onchange={(priority) => app.setPriority([id], priority)}
-                />
-              </td>
-            {:else if column === 'key'}
-              <td class="cell-key">
-                {#if showSummary}
-                  {@render keyCell(row)}
-                {:else}
-                  <!-- Without the Summary column the list chips go to the Key cell. -->
-                  <div class="cell-flex">
-                    <span class="cell-text">{@render keyCell(row)}</span>
-                    <RowChips placements={chips} />
-                  </div>
-                {/if}
-              </td>
-            {:else if column === 'summary'}
-              <td class:muted={row.issue.unavailable}>
+            {@const hostsLine = column === lineColumn}
+            {@const hostsMarker = column === markerColumn && column !== 'key'}
+            <td
+              class:cell-key={column === 'key'}
+              class:muted={row.issue.unavailable && plainColumn(column)}
+              title={plainColumn(column) && !hostsLine && !hostsMarker
+                ? cellText(row, column)
+                : undefined}
+            >
+              {#if hostsLine || hostsMarker}
+                <!-- The first shown column carries the change marker, the list chips
+                     and the change line when Key or Summary are hidden. -->
                 <div class="cell-flex">
-                  <span class="cell-text" title={cellText(row, column)}>{cellText(row, column)}</span>
-                  <RowChips placements={chips} />
+                  <span
+                    class="cell-text"
+                    class:unread={column === 'summary' && row.update?.unread}
+                    title={plainColumn(column) ? cellText(row, column) : undefined}
+                    >{@render cellContent(row, column)}</span
+                  >
+                  {#if hostsMarker && row.update}
+                    <ChangeMarker update={row.update} issueKey={row.issue.key} />
+                  {/if}
+                  {#if hostsLine}
+                    <RowChips placements={chips} />
+                  {/if}
                 </div>
-              </td>
-            {:else if column === 'jiraPriority'}
-              <td>
-                <span class="jira-priority" title={JIRA_PRIORITY_HINT} data-testid="jira-priority-{row.issue.key}">
-                  {cellText(row, column)}
-                </span>
-              </td>
-            {:else}
-              <td class:muted={row.issue.unavailable} title={cellText(row, column)}>
-                {cellText(row, column)}
-              </td>
-            {/if}
+                {#if hostsLine && app.isUpdated && row.update}
+                  <ChangeLine update={row.update} issueKey={row.issue.key} />
+                {/if}
+              {:else}
+                {@render cellContent(row, column)}
+              {/if}
+            </td>
           {/each}
+          {#if app.isUpdated}
+            <td class="cell-dismiss">{@render dismissButton(row)}</td>
+          {/if}
         </tr>
       {/each}
     </tbody>
@@ -759,6 +870,11 @@
     flex: none;
   }
 
+  /* Unread changes: bold summary in addition to the "New" badge. */
+  .unread {
+    font-weight: 600;
+  }
+
   .cell-flex {
     display: flex;
     align-items: center;
@@ -779,6 +895,41 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .compact .cell-change {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 40%;
+  }
+
+  .col-dismiss {
+    width: 30px;
+  }
+
+  .cell-dismiss {
+    width: 30px;
+    padding: 0 4px;
+  }
+
+  .compact .cell-dismiss {
+    flex: none;
+  }
+
+  .dismiss {
+    display: inline-flex;
+    padding: 2px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    color: var(--vscode-descriptionForeground);
+    cursor: pointer;
+  }
+
+  .dismiss:hover,
+  .dismiss:focus-visible {
+    color: var(--vscode-foreground);
+    border-color: var(--vscode-focusBorder);
   }
 
   .compact .cell-lists {

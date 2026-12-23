@@ -37,15 +37,16 @@ describe('read-only request guard', () => {
   it('allows only the documented read operations', () => {
     expect(ALLOWED_OPERATIONS.map((operation) => `${operation.method} ${operation.path.source}`))
       .toMatchInlineSnapshot(`
-      [
-        "GET ^\\/rest\\/api\\/3\\/myself$",
-        "GET ^\\/rest\\/api\\/3\\/field$",
-        "POST ^\\/rest\\/api\\/3\\/search\\/jql$",
-        "POST ^\\/rest\\/api\\/3\\/issue\\/bulkfetch$",
-        "GET ^\\/rest\\/api\\/3\\/issue\\/[A-Za-z0-9-]+$",
-        "GET ^\\/rest\\/api\\/3\\/issue\\/[A-Za-z0-9-]+\\/comment$",
-      ]
-    `);
+        [
+          "GET ^\\/rest\\/api\\/3\\/myself$",
+          "GET ^\\/rest\\/api\\/3\\/field$",
+          "POST ^\\/rest\\/api\\/3\\/search\\/jql$",
+          "POST ^\\/rest\\/api\\/3\\/issue\\/bulkfetch$",
+          "POST ^\\/rest\\/api\\/3\\/changelog\\/bulkfetch$",
+          "GET ^\\/rest\\/api\\/3\\/issue\\/[A-Za-z0-9-]+$",
+          "GET ^\\/rest\\/api\\/3\\/issue\\/[A-Za-z0-9-]+\\/comment$",
+        ]
+      `);
   });
 
   it('normalizes only HTTPS origins', () => {

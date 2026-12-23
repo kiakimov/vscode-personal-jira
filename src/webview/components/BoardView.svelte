@@ -4,13 +4,14 @@
 -->
 <script lang="ts">
   import type { BoardColumn, IssueRow } from '../../shared/types';
-  import { matchesFilters } from '../../shared/filters';
   import { app } from '../lib/app.svelte';
   import { JIRA_PRIORITY_HINT } from '../lib/format';
   import { send } from '../lib/messages';
   import { clickSelection, isNoopMove } from '../lib/order';
   import Icon from './Icon.svelte';
   import PersonalBadge from './PersonalBadge.svelte';
+  import ChangeLine from './ChangeLine.svelte';
+  import ChangeMarker from './ChangeMarker.svelte';
   import ListChip from './ListChip.svelte';
 
   const STATUS_HINT = 'Grouped by Jira status — moving between statuses is not possible here';
@@ -33,20 +34,7 @@
   );
 
   /** Visible cards of each column. Filters hide cards; order stays as the host sent it. */
-  const cards = $derived.by(() => {
-    const result = new Map<string, IssueRow[]>();
-    for (const column of columns) {
-      const rows: IssueRow[] = [];
-      for (const id of column.issueIds) {
-        const row = app.rowById.get(id);
-        if (row && matchesFilters(row, app.activeFilters)) {
-          rows.push(row);
-        }
-      }
-      result.set(column.id, rows);
-    }
-    return result;
-  });
+  const cards = $derived(app.boardCards);
 
   function columnTitle(column: BoardColumn): string | undefined {
     if (!byLists) {
@@ -174,6 +162,9 @@
       app.selected = [id];
       app.anchor = id;
       app.openDetails(id);
+    } else if (event.shiftKey && event.key.toLowerCase() === 'u' && row.update) {
+      event.preventDefault();
+      app.toggleRead([id]);
     } else if (event.key === ' ') {
       event.preventDefault();
       app.selected = [id];
@@ -340,6 +331,9 @@
             <div class="card-top">
               <PersonalBadge priority={row.meta.personalPriority} testId="personal-{row.issue.key}" />
               <span class="key">{row.issue.key}</span>
+              {#if row.update}
+                <ChangeMarker update={row.update} issueKey={row.issue.key} />
+              {/if}
               {#if row.meta.favorite}
                 <span class="star" title="Favorite"><Icon name="star-filled" size={11} /></span>
               {/if}
@@ -358,7 +352,10 @@
             {#if row.issue.unavailable}
               <div class="summary muted">Unavailable</div>
             {:else}
-              <div class="summary">{row.issue.summary}</div>
+              <div class="summary" class:unread={row.update?.unread}>{row.issue.summary}</div>
+              {#if app.isUpdated && row.update}
+                <ChangeLine update={row.update} issueKey={row.issue.key} />
+              {/if}
               <div class="card-meta">
                 <span title={JIRA_PRIORITY_HINT}>Jira: {row.issue.priority ?? '—'}</span>
                 <span aria-hidden="true">·</span>
@@ -574,6 +571,10 @@
   .summary {
     margin: 2px 0;
     overflow-wrap: anywhere;
+  }
+
+  .summary.unread {
+    font-weight: 600;
   }
 
   .card-meta {

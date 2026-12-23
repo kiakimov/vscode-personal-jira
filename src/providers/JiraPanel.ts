@@ -9,6 +9,8 @@ import * as vscode from 'vscode';
 import type { JiraPersonal } from '../app/JiraPersonal';
 import {
   addIssues,
+  dismissUpdates,
+  markUpdatesRead,
   moveIssues,
   removeIssues,
   reorderIssues,
@@ -261,11 +263,19 @@ export class JiraPanel implements vscode.Disposable {
       case 'setMeta':
         await app.mutate(undefined, (doc) => setMeta(doc, message.issueIds, message.patch));
         return;
+      case 'dismissUpdates':
+        await app.mutate(undefined, (doc) => dismissUpdates(doc, message.issueIds, message.seen));
+        return;
+      case 'markUpdatesRead':
+        await app.mutate(undefined, (doc) =>
+          markUpdatesRead(doc, message.issueIds, message.read, message.seen)
+        );
+        return;
       case 'pickTarget':
         await pickPlacementTarget(app, message.mode, message.issueIds, message.fromContainerId);
         return;
       case 'loadDetails':
-        await this.loadDetails(message.issueId);
+        await this.loadDetails(message.issueId, message.seenChangeId);
         return;
       case 'openInJira':
         await this.openInJira(message.issueId);
@@ -307,8 +317,19 @@ export class JiraPanel implements vscode.Disposable {
     }
   }
 
-  private async loadDetails(issueId: string): Promise<void> {
+  private async loadDetails(issueId: string, seenChangeId?: string): Promise<void> {
+    // Taken before the first wait, so an account switch meanwhile stops this work.
+    const generation = this.app.generation;
     const session = this.app.session;
+    // Opening the details reads the update, like opening an email. A change
+    // that the user has not seen yet stays unread.
+    if (this.app.updatesEnabled && this.app.store?.personal.current.updates[issueId]?.unread) {
+      const seen = seenChangeId ? { [issueId]: seenChangeId } : undefined;
+      await this.app.mutate(undefined, (doc) => markUpdatesRead(doc, [issueId], true, seen));
+      if (generation !== this.app.generation) {
+        return;
+      }
+    }
     const url = this.issueUrl(issueId) ?? '';
     const issue = this.app.store?.cache.current.issues[issueId];
     if (!session || issue?.unavailable) {
@@ -325,7 +346,6 @@ export class JiraPanel implements vscode.Disposable {
       });
       return;
     }
-    const generation = this.app.generation;
     const sync = this.app.sync;
     try {
       const content = await session.client.content(issueId);

@@ -16,7 +16,8 @@ import {
   type SearchState,
   type ViewState,
 } from '../../shared/types';
-import { applyFilters, localDay, sortRows } from '../../shared/filters';
+import { applyFilters, localDay, matchesFilters, sortRows } from '../../shared/filters';
+import { calendarDays } from './calendar';
 import { vscode } from '../stores/vscode.svelte';
 import { send, sendMeta, type MetaPatch } from './messages';
 import { reorderRows } from './order';
@@ -200,6 +201,52 @@ class AppState {
   /** True when the collection is a personal folder or list. */
   isContainer = $derived(this.payload?.kind === 'list' || this.payload?.kind === 'folder');
 
+  /** True for the automatically filled "Updated" collection. */
+  isUpdated = $derived(this.payload?.kind === 'updated');
+
+  /**
+   * Visible board cards per column. The host sends only the shown columns;
+   * filters hide cards and never change their order.
+   */
+  boardCards = $derived.by(() => {
+    const result = new Map<string, IssueRow[]>();
+    for (const column of this.payload?.board ?? []) {
+      const rows: IssueRow[] = [];
+      for (const id of column.issueIds) {
+        const row = this.rowById.get(id);
+        if (row && matchesFilters(row, this.activeFilters)) {
+          rows.push(row);
+        }
+      }
+      result.set(column.id, rows);
+    }
+    return result;
+  });
+
+  /**
+   * Issues that the current view displays: filtered rows in the table and the
+   * compact list, cards in the board, items of the shown month grid in the calendar.
+   */
+  displayedIds = $derived.by<string[]>(() => {
+    if (this.view.mode === 'board') {
+      return [...new Set([...this.boardCards.values()].flat().map((row) => row.issue.id))];
+    }
+    if (this.view.mode === 'calendar') {
+      const days = calendarDays(this.calendarMonth);
+      const first = days[0];
+      const last = days[days.length - 1];
+      const inGrid = (day: string | undefined) => Boolean(day) && day! >= first && day! <= last;
+      return this.visibleIds.filter((id) => {
+        const row = this.rowById.get(id);
+        return (
+          row !== undefined &&
+          (inGrid(row.meta.personalDue) || (!row.issue.unavailable && inGrid(row.issue.dueDate)))
+        );
+      });
+    }
+    return this.visibleIds;
+  });
+
   /** Container ID of the collection, without the `container:` prefix. */
   containerId = $derived(
     this.payload?.id.startsWith('container:') ? this.payload.id.slice('container:'.length) : null
@@ -295,7 +342,7 @@ class AppState {
     this.view = view;
 
     if (this.detailId && previousId !== payload.id) {
-      send({ type: 'loadDetails', issueId: this.detailId });
+      this.loadDetails(this.detailId);
     }
   }
 
@@ -379,6 +426,121 @@ class AppState {
     sendMeta(issueIds, patch);
   }
 
+  /** Newest change ID of the issue's update as the user sees it, if any. */
+  seenChangeId(issueId: string): string | undefined {
+    const changes = this.rowById.get(issueId)?.update?.changes;
+    return changes?.length ? changes[changes.length - 1].id : undefined;
+  }
+
+  /**
+   * Newest seen change ID per issue with an update. The host acts only when it
+   * still matches, so a newer change from another window is not lost.
+   */
+  seenChanges(issueIds: string[]): Record<string, string> {
+    const seen: Record<string, string> = {};
+    for (const id of issueIds) {
+      const changeId = this.seenChangeId(id);
+      if (changeId) {
+        seen[id] = changeId;
+      }
+    }
+    return seen;
+  }
+
+  /** Sends loadDetails with the newest change the user sees. */
+  private loadDetails(issueId: string): void {
+    const seenChangeId = this.seenChangeId(issueId);
+    send({ type: 'loadDetails', issueId, ...(seenChangeId ? { seenChangeId } : {}) });
+  }
+
+  /** True when at least one of the issues has changes that are not dismissed. */
+  hasUpdates(issueIds: string[]): boolean {
+    return issueIds.some((id) => this.rowById.get(id)?.update);
+  }
+
+  /**
+   * Removes issues from the "Updated" collection. Rows leave that collection
+   * and lose their change marker at once; Jira is not changed.
+   */
+  dismissUpdates(issueIds: string[]): void {
+    if (issueIds.length === 0) {
+      return;
+    }
+    // Read the seen changes before the rows change locally.
+    const seen = this.seenChanges(issueIds);
+    const ids = new Set(issueIds);
+    const clear = (rows: IssueRow[]) =>
+      rows.map((row) =>
+        ids.has(row.issue.id) && row.update ? { ...row, update: undefined } : row
+      );
+    if (this.payload) {
+      const rows = this.isUpdated
+        ? this.payload.rows.filter((row) => !ids.has(row.issue.id))
+        : clear(this.payload.rows);
+      this.payload = { ...this.payload, rows, boardRows: clear(this.payload.boardRows ?? []) };
+    }
+    if (this.search) {
+      this.search = { ...this.search, rows: clear(this.search.rows) };
+    }
+    if (this.isUpdated) {
+      this.selected = this.selected.filter((id) => !ids.has(id));
+      if (this.detailId && ids.has(this.detailId)) {
+        this.detailId = null;
+      }
+    }
+    send({ type: 'dismissUpdates', issueIds, seen });
+  }
+
+  /** True when at least one of the issues has an unread update. */
+  hasUnread(issueIds: string[]): boolean {
+    return issueIds.some((id) => this.rowById.get(id)?.update?.unread);
+  }
+
+  /** True when at least one of the issues has an update that is already read. */
+  hasRead(issueIds: string[]): boolean {
+    return issueIds.some((id) => {
+      const update = this.rowById.get(id)?.update;
+      return update !== undefined && !update.unread;
+    });
+  }
+
+  /** Sets the unread state of updates in the local rows. */
+  private patchUpdates(issueIds: string[], unread: boolean): void {
+    const ids = new Set(issueIds);
+    const patch = (rows: IssueRow[]) =>
+      rows.map((row) =>
+        ids.has(row.issue.id) && row.update && row.update.unread !== unread
+          ? { ...row, update: { ...row.update, unread } }
+          : row
+      );
+    if (this.payload && this.hasUpdates(issueIds)) {
+      this.payload = {
+        ...this.payload,
+        rows: patch(this.payload.rows),
+        boardRows: patch(this.payload.boardRows ?? []),
+      };
+    }
+    if (this.search) {
+      this.search = { ...this.search, rows: patch(this.search.rows) };
+    }
+  }
+
+  /** Marks updates as read or unread. Issues without an update are skipped. */
+  markRead(issueIds: string[], read: boolean): void {
+    const ids = issueIds.filter((id) => this.rowById.get(id)?.update);
+    if (ids.length === 0) {
+      return;
+    }
+    const seen = this.seenChanges(ids);
+    this.patchUpdates(ids, !read);
+    send({ type: 'markUpdatesRead', issueIds: ids, read, seen });
+  }
+
+  /** Shift+U: marks unread updates as read, or all as unread when none is unread. */
+  toggleRead(issueIds: string[]): void {
+    this.markRead(issueIds, this.hasUnread(issueIds));
+  }
+
   /** Sets or clears the personal priority. */
   setPriority(issueIds: string[], priority: PersonalPriority | null): void {
     this.setMeta(issueIds, { personalPriority: priority });
@@ -457,7 +619,10 @@ class AppState {
   /** Opens the detail pane and requests details. */
   openDetails(issueId: string): void {
     this.detailId = issueId;
-    send({ type: 'loadDetails', issueId });
+    // The host marks the update as read when it loads details; only the view
+    // is updated here, so no second message is sent.
+    this.loadDetails(issueId);
+    this.patchUpdates([issueId], false);
   }
 
   /** Closes the detail pane and returns focus to the row. */

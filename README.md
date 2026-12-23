@@ -12,6 +12,7 @@ Organize Jira issues your own way inside VS Code. Put them in personal folders a
 ## Features
 
 - **Inbox** — your open assigned issues that you have not placed yet.
+- **Updated** — issues that changed in Jira since the last refresh: who changed what, newest first. Like email, a change is unread until you open the issue details or mark it as read; a new change makes it unread again. The activity bar badge counts unread changes. Issues stay in Updated until you dismiss them. A dismissed issue stays watched: its next change brings it back as unread, even if it is no longer assigned to you or in your lists. Each refresh reads watched issues by ID (100 per request), so a very long watch list makes refreshes slower. Changed issues are also marked in every view.
 - **Assigned to me** — the full result of the assigned query, placed or not.
 - **All my lists** and **Favorites** — every placed issue once, and your starred issues.
 - **Lists as labels** — every issue shows chips of its lists. Click a chip to open the list. A list shows the other lists of its issues; click one to see only the issues that are in both, and keep narrowing. In the issue details, type a list name to add the issue to it; a new name creates a new list.
@@ -69,6 +70,7 @@ All Jira requests pass a fixed allowlist in [`src/jira/transport.ts`](src/jira/t
 - `GET /rest/api/3/myself`, `GET /rest/api/3/field`
 - `POST /rest/api/3/search/jql` (enhanced JQL search; POST carries the query)
 - `POST /rest/api/3/issue/bulkfetch` (read issues by ID; POST carries the ID list)
+- `POST /rest/api/3/changelog/bulkfetch` (read change histories of changed issues; POST carries the ID list)
 - `GET /rest/api/3/issue/{id}`, `GET /rest/api/3/issue/{id}/comment`
 
 Any other method or path is refused before the request is sent. To check it, read the allowlist, or run `bun run test`: the tests use a fake Jira that records every request and assert that no write request was sent in the acceptance scenario.
@@ -79,6 +81,7 @@ Any other method or path is refused before the request is sent. To check it, rea
 | ------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `jiraPersonal.refreshIntervalMinutes` | `5`     | Refresh while a view is visible. One window refreshes per interval for all windows. `0` turns the timer off; the start-up check then uses a 5-minute interval. |
 | `jiraPersonal.maxIssuesPerQuery`      | `1000`  | Issues loaded per query. Larger results are marked incomplete.                                                                                                 |
+| `jiraPersonal.updated.enabled`        | `true`  | The Updated mailbox. Off: no change detection, no history requests, no badge. Collected entries are kept.                                                      |
 
 Both settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" JQL is personal data: change it with **Jira Personal: Change "Assigned to Me" JQL…**.
 

@@ -35,7 +35,8 @@ export class JiraPersonal implements vscode.Disposable {
   private undoStack: UndoStep[] = [];
   private generationValue = 0;
   private builderCache:
-    { personal: PersonalDoc; cache: CacheDoc; builder: CollectionBuilder } | undefined;
+    | { personal: PersonalDoc; cache: CacheDoc; updates: boolean; builder: CollectionBuilder }
+    | undefined;
   private signInPromptOpen = false;
   private sessionCheck: Promise<void> = Promise.resolve();
   private readonly changeEmitter = new vscode.EventEmitter<void>();
@@ -48,7 +49,11 @@ export class JiraPersonal implements vscode.Disposable {
   constructor(
     private readonly auth: AuthService,
     private readonly storageRoot: string,
-    private readonly settings: () => { maxIssues: number; refreshMinutes?: number }
+    private readonly settings: () => {
+      maxIssues: number;
+      refreshMinutes?: number;
+      updatesEnabled?: boolean;
+    }
   ) {
     // Another window may sign in, switch the account or sign out.
     this.authWatch = auth.onDidChange?.(() => this.checkSavedSession()) ?? (() => undefined);
@@ -82,6 +87,16 @@ export class JiraPersonal implements vscode.Disposable {
     return this.storeValue ? path.basename(this.storeValue.directory) : undefined;
   }
 
+  /** Whether the "Updated" flow is on (setting jiraPersonal.updated.enabled). */
+  get updatesEnabled(): boolean {
+    return this.settings().updatesEnabled ?? true;
+  }
+
+  /** Tells the views that a setting changed. */
+  settingsChanged(): void {
+    this.fire();
+  }
+
   /** True when an undo step is available. */
   get canUndo(): boolean {
     return this.undoStack.length > 0;
@@ -95,8 +110,18 @@ export class JiraPersonal implements vscode.Disposable {
     }
     const personal = store.personal.current;
     const cache = store.cache.current;
-    if (this.builderCache?.personal !== personal || this.builderCache.cache !== cache) {
-      this.builderCache = { personal, cache, builder: new CollectionBuilder(personal, cache) };
+    const updates = this.updatesEnabled;
+    if (
+      this.builderCache?.personal !== personal ||
+      this.builderCache.cache !== cache ||
+      this.builderCache.updates !== updates
+    ) {
+      this.builderCache = {
+        personal,
+        cache,
+        updates,
+        builder: new CollectionBuilder(personal, cache, new Date(), updates),
+      };
     }
     return this.builderCache.builder;
   }
@@ -145,6 +170,7 @@ export class JiraPersonal implements vscode.Disposable {
     await store.open();
     const sync = new SyncService(session.client, store, {
       maxIssues: () => this.settings().maxIssues,
+      updatesEnabled: () => this.updatesEnabled,
     });
     this.generationValue++;
     this.sessionValue = session;
@@ -279,6 +305,8 @@ export class JiraPersonal implements vscode.Disposable {
       void vscode.window.showWarningMessage(
         `Jira Personal: ${error instanceof Error ? error.message : 'The change failed.'}`
       );
+      // The webview may show the change already. Send the stored state again.
+      this.fire();
       return undefined;
     }
   }

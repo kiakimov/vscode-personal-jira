@@ -80,7 +80,9 @@ export class CollectionBuilder {
   constructor(
     private readonly doc: PersonalDoc,
     private readonly cache: CacheDoc,
-    private readonly now: Date = new Date()
+    private readonly now: Date = new Date(),
+    /** Whether the "Updated" flow is on. Off hides the collection and the change marks. */
+    private readonly updatesEnabled = true
   ) {
     for (const membership of this.orderedMemberships()) {
       const list = this.placementsByIssue.get(membership.issueId) ?? [];
@@ -121,6 +123,9 @@ export class CollectionBuilder {
         name: this.doc.containers.find((container) => container.id === containerId)?.name ?? '',
       })),
       ...(sourceContainerId ? { sourceContainerId } : {}),
+      ...(this.updatesEnabled && this.doc.updates[issueId]
+        ? { update: this.doc.updates[issueId] }
+        : {}),
     };
   }
 
@@ -142,6 +147,20 @@ export class CollectionBuilder {
   /** Unique issue IDs of all manual placements. */
   allPlacedIds(): string[] {
     return [...new Set(this.orderedMemberships().map((membership) => membership.issueId))];
+  }
+
+  /** Issues with changes that the user has not dismissed, newest change first. */
+  updatedIds(): string[] {
+    if (!this.updatesEnabled) {
+      return [];
+    }
+    return Object.values(this.doc.updates)
+      .sort(
+        (a, b) =>
+          Date.parse(b.lastChangedAt) - Date.parse(a.lastChangedAt) ||
+          a.issueId.localeCompare(b.issueId)
+      )
+      .map((update) => update.issueId);
   }
 
   /** Issue IDs with the personal star, sorted by key. */
@@ -170,8 +189,16 @@ export class CollectionBuilder {
   }
 
   /** Issue IDs that must stay fresh even outside the assigned query. */
-  trackedIds(): string[] {
-    return [...new Set([...this.allPlacedIds(), ...Object.keys(this.doc.meta)])];
+  trackedIds(includeWatched = true): string[] {
+    return [
+      ...new Set([
+        ...this.allPlacedIds(),
+        ...Object.keys(this.doc.meta),
+        // Issues that reached "Updated" stay watched, also after a dismissal.
+        // Recording keeps every key of "updates" in "watched".
+        ...(includeWatched ? this.doc.watched : []),
+      ]),
+    ];
   }
 
   /**
@@ -304,6 +331,8 @@ export class CollectionBuilder {
     switch (collectionId) {
       case 'inbox':
         return this.inboxIds().length;
+      case 'updated':
+        return this.updatesEnabled ? Object.keys(this.doc.updates).length : 0;
       case 'assigned':
         return this.assignedIds().length;
       case 'all':
@@ -480,6 +509,8 @@ export class CollectionBuilder {
     switch (collectionId) {
       case 'inbox':
         return builtin('Inbox', 'inbox', this.inboxIds(), !assignedIncomplete, assignedIncomplete);
+      case 'updated':
+        return this.updatesEnabled ? builtin('Updated', 'updated', this.updatedIds()) : undefined;
       case 'assigned':
         return builtin(
           'Assigned to me',

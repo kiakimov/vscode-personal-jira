@@ -4,7 +4,7 @@
  * The cache is separate from personal data, so a personal change never
  * rewrites Jira data and a refresh never rewrites personal data.
  */
-import type { IssueSnapshot } from '../shared/types';
+import type { IssueChange, IssueSnapshot } from '../shared/types';
 
 /** Current schema version of the cache. */
 export const CACHE_SCHEMA_VERSION = 1;
@@ -41,6 +41,18 @@ export interface CacheDoc {
   lastAttemptAt?: string;
   /** Window that refreshes now, so automatic refreshes of other windows do not overlap with it. */
   refreshLease?: RefreshLease;
+  /**
+   * Snapshots that the last refresh compared, by issue ID. Only refreshes
+   * write them, so a search or a detail load cannot hide a change.
+   */
+  baseline?: Record<string, IssueSnapshot>;
+  /**
+   * Detected changes that are not yet stored in the personal data: batch ID →
+   * issue ID → changes. They survive a failed write and are delivered by the
+   * next refresh. The personal data remembers delivered batch IDs, so a batch
+   * is never applied twice.
+   */
+  pendingChanges?: Record<string, Record<string, IssueChange[]>>;
 }
 
 /** Claim of one window on the refresh. */
@@ -74,6 +86,8 @@ export function migrateCache(raw: unknown): CacheDoc {
     lastError: value.lastError,
     lastAttemptAt: value.lastAttemptAt,
     refreshLease: value.refreshLease,
+    baseline: value.baseline,
+    pendingChanges: value.pendingChanges,
   };
 }
 

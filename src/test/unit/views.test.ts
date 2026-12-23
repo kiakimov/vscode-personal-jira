@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { JiraPersonal } from '../../app/JiraPersonal';
 import { containerCollectionId } from '../../core/collections';
-import { addIssues, createContainer, deleteContainer, membershipsOf } from '../../core/personal';
+import {
+  addIssues,
+  createContainer,
+  deleteContainer,
+  membershipsOf,
+  recordUpdates,
+} from '../../core/personal';
 import type { AuthService } from '../../jira/AuthService';
 import { JiraClient } from '../../jira/JiraClient';
 import { JiraPanel } from '../../providers/JiraPanel';
@@ -202,6 +208,33 @@ describe('JiraPanel', () => {
   });
 });
 
+describe('JiraPanel and read state of updates', () => {
+  it('reads an update when its details open and restores unread on request', async () => {
+    installPanelMock();
+    const { app } = await startApp();
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    const receive = (message: WebviewToHost) =>
+      (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
+    panel.show('updated');
+    await app.mutate(undefined, (doc) =>
+      recordUpdates(doc, {
+        '101': [{ id: 'c1', at: '2026-12-22T10:00:00Z', field: 'status', from: 'A', to: 'B' }],
+      })
+    );
+    expect(app.store!.personal.current.updates['101'].unread).toBe(true);
+
+    await receive({ type: 'loadDetails', issueId: '101' });
+    expect(app.store!.personal.current.updates['101'].unread).toBe(false);
+
+    await receive({ type: 'markUpdatesRead', issueIds: ['101'], read: false });
+    expect(app.store!.personal.current.updates['101'].unread).toBe(true);
+
+    await receive({ type: 'dismissUpdates', issueIds: ['101'] });
+    expect(app.store!.personal.current.updates['101']).toBeUndefined();
+  });
+});
+
 describe('JiraPanel after an account change (R1)', () => {
   it('resets the page and drops late answers of the previous account', async () => {
     const panelState = installPanelMock();
@@ -278,7 +311,7 @@ describe('NavigationTree', () => {
       tree
         .getChildren()
         .map((node) => (node.type === 'builtin' || node.type === 'section' ? node.id : ''))
-    ).toEqual(['inbox', 'assigned', 'all', 'favorites', 'search', 'folders', 'smart']);
+    ).toEqual(['inbox', 'updated', 'assigned', 'all', 'favorites', 'search', 'folders', 'smart']);
     expect(tree.getTreeItem({ type: 'builtin', id: 'inbox' }).description).toBe('1');
 
     const issueNode: NavNode = { type: 'issue', issueId: '101', containerId: today };

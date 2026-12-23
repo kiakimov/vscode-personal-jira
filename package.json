@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -46,7 +46,7 @@
       "jiraPersonal": [
         {
           "id": "jiraPersonal.navigation",
-          "name": "Navigation",
+          "name": "Jira Personal",
           "icon": "images/jira-personal.svg"
         }
       ]
@@ -444,6 +444,12 @@
           "maximum": 5000,
           "scope": "machine",
           "description": "Maximum number of issues loaded per JQL query. Larger results are marked as incomplete."
+        },
+        "jiraPersonal.updated.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Show the Updated mailbox: watch your issues for changes in Jira, read their change history, mark changed issues and count unread changes on the activity bar. When off, no change history is requested and collected entries are kept for later."
         }
       }
     }

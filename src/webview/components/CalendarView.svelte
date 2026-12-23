@@ -6,6 +6,8 @@
   import type { IssueRow } from '../../shared/types';
   import { addDays, localDay } from '../../shared/filters';
   import { app } from '../lib/app.svelte';
+  import { calendarDays } from '../lib/calendar';
+  import ChangeMarker from './ChangeMarker.svelte';
   import Icon from './Icon.svelte';
   import PersonalBadge from './PersonalBadge.svelte';
 
@@ -25,18 +27,7 @@
   });
 
   /** Days of the grid: full weeks from Monday that cover the month. */
-  const days = $derived.by(() => {
-    const [year, monthNumber] = month.split('-').map(Number);
-    const first = new Date(year, monthNumber - 1, 1);
-    const offset = (first.getDay() + 6) % 7;
-    const start = addDays(localDay(first), -offset);
-    const last = localDay(new Date(year, monthNumber, 0));
-    const result: string[] = [];
-    for (let day = start; day <= last || result.length % 7 !== 0; day = addDays(day, 1)) {
-      result.push(day);
-    }
-    return result;
-  });
+  const days = $derived(calendarDays(month));
 
   const rows = $derived(app.visibleRows);
 
@@ -162,7 +153,12 @@
   >
     <PersonalBadge priority={row.meta.personalPriority} />
     <span class="key">{row.issue.key}</span>
-    <span class="text">{row.issue.unavailable ? 'Unavailable' : row.issue.summary}</span>
+    {#if row.update}
+      <ChangeMarker update={row.update} issueKey={row.issue.key} />
+    {/if}
+    <span class="text" class:unread={row.update?.unread}>
+      {row.issue.unavailable ? 'Unavailable' : row.issue.summary}
+    </span>
     {#if where === 'day'}
       <button
         type="button"
@@ -246,7 +242,10 @@
             >
               <span class="tag">Jira due</span>
               <span class="key">{row.issue.key}</span>
-              <span class="text">{row.issue.summary}</span>
+              {#if row.update}
+                <ChangeMarker update={row.update} issueKey={row.issue.key} />
+              {/if}
+              <span class="text" class:unread={row.update?.unread}>{row.issue.summary}</span>
             </div>
           {/each}
         </div>
@@ -412,6 +411,10 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .text.unread {
+    font-weight: 600;
   }
 
   .clear {

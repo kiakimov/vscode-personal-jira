@@ -235,7 +235,44 @@ export function defaultViewState(): ViewState {
 }
 
 /** Built-in collection IDs. Personal containers use `container:<id>`. */
-export type BuiltinCollectionId = 'inbox' | 'assigned' | 'all' | 'favorites' | 'search';
+export type BuiltinCollectionId = 'inbox' | 'updated' | 'assigned' | 'all' | 'favorites' | 'search';
+
+/** One change of a Jira issue, as shown in the "Updated" collection. */
+export interface IssueChange {
+  /** Stable ID used to merge the same change seen by two refreshes. */
+  id: string;
+  /** Time of the change in Jira (ISO 8601). */
+  at: string;
+  /** Who made the change, if Jira reports it. */
+  author?: string;
+  /** True when the signed-in user made the change. */
+  byMe?: boolean;
+  /** Changed field name, for example "status", or a short event such as "New in Assigned to me". */
+  field: string;
+  /** Old value as text, shortened. */
+  from?: string;
+  /** New value as text, shortened. */
+  to?: string;
+}
+
+/**
+ * Changes of one issue that the user has not dismissed yet.
+ * Entries are added automatically and removed only by the user.
+ */
+export interface IssueUpdate {
+  /** Jira issue ID. */
+  issueId: string;
+  /** Time of the newest change (ISO 8601). Sorts the "Updated" collection. */
+  lastChangedAt: string;
+  /** Changes, oldest first. The list is capped. */
+  changes: IssueChange[];
+  /**
+   * True until the user reads the update (opens the issue details or marks it
+   * as read). A new change makes it unread again. Only unread updates count
+   * on the activity bar badge.
+   */
+  unread: boolean;
+}
 
 /**
  * Collection ID shown in the editor tab.
@@ -300,6 +337,8 @@ export interface IssueRow {
    * Set only when the source is unambiguous (folder or list views).
    */
   sourceContainerId?: string;
+  /** Changes that the user has not dismissed yet, if any. */
+  update?: IssueUpdate;
 }
 
 /** A board column. */

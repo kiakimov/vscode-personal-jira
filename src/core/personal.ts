@@ -14,13 +14,15 @@ import {
   type Container,
   type ContainerKind,
   type FilterState,
+  type IssueUpdate,
+  type IssueChange,
   type Membership,
   type PersonalMeta,
   type ViewState,
 } from '../shared/types';
 
 /** Current schema version of the personal document. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Default JQL of the "Assigned to me" and "Inbox" collections. */
 export const DEFAULT_INBOX_JQL =
@@ -46,6 +48,15 @@ export interface PersonalDoc {
   meta: Record<string, PersonalMeta>;
   /** Saved view settings by collection ID. */
   views: Record<string, ViewState>;
+  /** Jira changes that the user has not dismissed yet, by issue ID. */
+  updates: Record<string, IssueUpdate>;
+  /**
+   * Issues that once reached "Updated". They stay watched after a dismissal,
+   * so their next change appears again, like a new email in a thread.
+   */
+  watched: string[];
+  /** IDs of the latest change batches stored here, so a batch is not applied twice. */
+  deliveredBatches: string[];
   /** Personal settings. */
   settings: PersonalSettings;
 }
@@ -59,6 +70,9 @@ export function emptyDoc(): PersonalDoc {
     memberships: [],
     meta: {},
     views: {},
+    updates: {},
+    watched: [],
+    deliveredBatches: [],
     settings: { inboxJql: DEFAULT_INBOX_JQL },
   };
 }
@@ -474,6 +488,117 @@ export function findOrCreateList(doc: PersonalDoc, name: string): string {
   return createContainer(doc, { kind: 'list', name, parentId: null });
 }
 
+/** Maximum number of changes kept per issue. Older ones are dropped. */
+export const MAX_CHANGES_PER_ISSUE = 50;
+
+/**
+ * Adds detected Jira changes. A change that is already recorded (the same ID,
+ * for example seen by two windows or two queries) is not added again.
+ */
+export function recordUpdates(doc: PersonalDoc, changes: Record<string, IssueChange[]>): void {
+  const watched = new Set(doc.watched);
+  for (const [issueId, incoming] of Object.entries(changes)) {
+    const current = doc.updates[issueId];
+    const known = new Set(current?.changes.map((change) => change.id));
+    const fresh: IssueChange[] = [];
+    for (const change of incoming) {
+      if (!known.has(change.id)) {
+        known.add(change.id);
+        fresh.push(change);
+      }
+    }
+    if (fresh.length === 0) {
+      // Nothing new, for example the same changes from another window: the read state stays.
+      continue;
+    }
+    const merged = [...(current?.changes ?? []), ...fresh]
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+      .slice(-MAX_CHANGES_PER_ISSUE);
+    doc.updates[issueId] = {
+      issueId,
+      changes: merged,
+      lastChangedAt: merged[merged.length - 1].at,
+      // A new change needs the user's attention again, like a new email.
+      unread: true,
+    };
+    watched.add(issueId);
+  }
+  doc.watched = [...watched];
+}
+
+/** Number of delivered batch IDs that are remembered. */
+const DELIVERED_BATCH_LIMIT = 100;
+
+/**
+ * Stores a batch of detected changes once. A batch that was already stored
+ * (for example when clearing it from the cache failed) is skipped, so changes
+ * that the user dismissed do not come back.
+ */
+export function deliverChangeBatch(
+  doc: PersonalDoc,
+  batchId: string,
+  changes: Record<string, IssueChange[]>
+): void {
+  if (doc.deliveredBatches.includes(batchId)) {
+    return;
+  }
+  recordUpdates(doc, changes);
+  doc.deliveredBatches = [...doc.deliveredBatches, batchId].slice(-DELIVERED_BATCH_LIMIT);
+}
+
+/** ID of the newest change of an update. */
+function newestChangeId(doc: PersonalDoc, issueId: string): string | undefined {
+  return doc.updates[issueId]?.changes.at(-1)?.id;
+}
+
+/**
+ * True when the user saw the newest change of the issue. Without information
+ * about what the user saw, the action applies as requested.
+ */
+function sawNewest(doc: PersonalDoc, issueId: string, seen?: Record<string, string>): boolean {
+  return seen?.[issueId] === undefined || seen[issueId] === newestChangeId(doc, issueId);
+}
+
+/**
+ * Marks updates as read or unread. Issues without an update are ignored.
+ * A read mark skips updates with a change that the user has not seen yet.
+ */
+export function markUpdatesRead(
+  doc: PersonalDoc,
+  issueIds: string[],
+  read: boolean,
+  seen?: Record<string, string>
+): void {
+  for (const issueId of issueIds) {
+    const update = doc.updates[issueId];
+    if (update && (!read || sawNewest(doc, issueId, seen))) {
+      update.unread = !read;
+    }
+  }
+}
+
+/** Number of unread updates, shown on the activity bar badge. */
+export function unreadUpdateCount(doc: PersonalDoc): number {
+  return Object.values(doc.updates).filter((update) => update.unread).length;
+}
+
+/**
+ * Removes issues from the "Updated" collection. They stay watched, so a later
+ * change shows them again. An update with a change that the user has not seen
+ * yet stays.
+ */
+export function dismissUpdates(
+  doc: PersonalDoc,
+  issueIds: string[],
+  seen?: Record<string, string>
+): void {
+  for (const issueId of issueIds) {
+    if (sawNewest(doc, issueId, seen)) {
+      delete doc.updates[issueId];
+    }
+  }
+}
+
 /** Changes saved view settings of a collection. */
 export function setView(doc: PersonalDoc, collectionId: string, patch: Partial<ViewState>): void {
   doc.views[collectionId] = { ...defaultViewState(), ...doc.views[collectionId], ...patch };
@@ -637,6 +762,18 @@ export function migrate(raw: unknown): PersonalDoc {
           },
         ])
     ),
+    updates: Object.fromEntries(
+      Object.entries(value.updates && typeof value.updates === 'object' ? value.updates : {}).map(
+        ([id, update]) => [id, { ...update, unread: update.unread !== false }]
+      )
+    ),
+    watched: [
+      ...new Set([
+        ...(Array.isArray(value.watched) ? value.watched : []),
+        ...Object.keys(value.updates && typeof value.updates === 'object' ? value.updates : {}),
+      ]),
+    ],
+    deliveredBatches: Array.isArray(value.deliveredBatches) ? value.deliveredBatches : [],
     settings: { inboxJql: value.settings?.inboxJql || base.settings.inboxJql },
   };
 }

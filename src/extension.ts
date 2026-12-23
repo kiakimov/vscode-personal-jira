@@ -23,6 +23,7 @@ import {
   subtreeIds,
   deletionFingerprint,
   PersonalOperationError,
+  unreadUpdateCount,
   updateSmartList,
 } from './core/personal';
 import { AuthService } from './jira/AuthService';
@@ -40,6 +41,7 @@ function settings() {
     // Clamped to one day: larger values overflow the Node.js timer range.
     refreshMinutes: Math.min(1440, Math.max(0, config.get<number>('refreshIntervalMinutes', 5))),
     maxIssues: Math.min(5000, Math.max(50, config.get<number>('maxIssuesPerQuery', 1000))),
+    updatesEnabled: config.get<boolean>('updated.enabled', true),
   };
 }
 
@@ -56,6 +58,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     showCollapseAll: true,
   });
   context.subscriptions.push(app, panel, tree, treeView);
+
+  // The activity bar badge shows how many issues changed since you looked.
+  // Like unread email: only changes that you have not read yet count.
+  const updateBadge = () => {
+    const doc = app.store?.personal.current;
+    const count = doc && app.updatesEnabled ? unreadUpdateCount(doc) : 0;
+    treeView.badge = count
+      ? { value: count, tooltip: `${count} unread Jira change${count === 1 ? '' : 's'} in Updated` }
+      : undefined;
+  };
+  context.subscriptions.push(app.onDidChange(updateBadge));
 
   const register = (command: string, handler: (...args: never[]) => unknown) =>
     context.subscriptions.push(vscode.commands.registerCommand(command, handler));
@@ -474,6 +487,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('jiraPersonal')) {
         schedule();
+        app.settingsChanged();
       }
     })
   );

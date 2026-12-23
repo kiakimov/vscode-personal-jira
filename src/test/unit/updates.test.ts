@@ -1,0 +1,600 @@
+/**
+ * The automatically filled "Updated" collection.
+ */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { detectChanges } from '../../core/changes';
+import { CollectionBuilder } from '../../core/collections';
+import {
+  MAX_CHANGES_PER_ISSUE,
+  createContainer,
+  deliverChangeBatch,
+  dismissUpdates,
+  emptyDoc,
+  markUpdatesRead,
+  migrate,
+  recordUpdates,
+  unreadUpdateCount,
+} from '../../core/personal';
+import { SyncService } from '../../core/SyncService';
+import { JiraClient } from '../../jira/JiraClient';
+import type { IssueSnapshot } from '../../shared/types';
+import { describeChange, summarizeUpdate } from '../../shared/updates';
+import { ProfileStore } from '../../store/ProfileStore';
+import { FakeJira, type FakeIssue } from '../fakes/fakeJira';
+
+const SITE = 'https://example.atlassian.net';
+const stores: ProfileStore[] = [];
+afterEach(() => stores.splice(0).forEach((store) => store.dispose()));
+
+function snapshot(patch: Partial<IssueSnapshot> = {}): IssueSnapshot {
+  return {
+    id: '1',
+    key: 'A-1',
+    summary: 'Old',
+    status: 'To Do',
+    statusCategory: 'new',
+    priority: 'Medium',
+    updated: '2026-12-20T10:00:00.000+0000',
+    fetchedAt: '2026-12-20T10:00:00Z',
+    ...patch,
+  };
+}
+
+describe('detectChanges', () => {
+  const base = {
+    missing: [],
+    newlyAssigned: [],
+    histories: new Map(),
+    now: '2026-12-23T10:00:00Z',
+  };
+
+  it('uses the Jira history after the previous update, marks own changes and skips Rank', () => {
+    const histories = new Map([
+      [
+        '1',
+        [
+          {
+            id: 'old',
+            created: '2026-12-19T10:00:00.000+0000',
+            items: [{ field: 'status', from: 'A', to: 'B' }],
+          },
+          {
+            id: 'h1',
+            created: '2026-12-21T10:00:00.000+0000',
+            authorId: 'acc-me',
+            author: 'Me Example',
+            items: [
+              { field: 'status', from: 'To Do', to: 'In Progress' },
+              { field: 'Rank', from: 'x', to: 'y' },
+            ],
+          },
+        ],
+      ],
+    ]);
+    const changes = detectChanges({
+      ...base,
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ status: 'In Progress', updated: '2026-12-21T10:00:00.000+0000' })],
+      histories,
+      myAccountId: 'acc-me',
+    });
+    expect(changes['1']).toEqual([
+      {
+        id: 'h:h1:0',
+        at: '2026-12-21T10:00:00.000Z',
+        author: 'Me Example',
+        byMe: true,
+        field: 'status',
+        from: 'To Do',
+        to: 'In Progress',
+      },
+    ]);
+  });
+
+  it('falls back to the snapshot difference, then to a generic entry', () => {
+    const changed = detectChanges({
+      ...base,
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ priority: 'High', updated: '2026-12-22T10:00:00.000+0000' })],
+    });
+    expect(changed['1'].map(describeChange)).toEqual(['Priority: Medium → High']);
+
+    const comment = detectChanges({
+      ...base,
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ updated: '2026-12-22T10:00:00.000+0000' })],
+    });
+    expect(comment['1'].map(describeChange)).toEqual(['Other change (for example a comment)']);
+
+    const nothing = detectChanges({ ...base, previous: { '1': snapshot() }, fresh: [snapshot()] });
+    expect(nothing).toEqual({});
+  });
+
+  it('reports new assigned issues and lost access, but not unknown issues', () => {
+    const changes = detectChanges({
+      ...base,
+      previous: { '2': snapshot({ id: '2', key: 'A-2' }) },
+      fresh: [snapshot({ id: '3', key: 'A-3' }), snapshot({ id: '4', key: 'A-4' })],
+      newlyAssigned: ['3'],
+      missing: ['2'],
+    });
+    expect(Object.keys(changes).sort()).toEqual(['2', '3']);
+    expect(changes['3'][0].field).toBe('New in Assigned to me');
+    expect(changes['2'][0].field).toBe('No longer accessible in Jira');
+  });
+});
+
+describe('recording and dismissing', () => {
+  it('merges changes by ID, caps them and sorts the collection newest first', () => {
+    const doc = emptyDoc();
+    const change = (id: string, at: string) => ({ id, at, field: 'status', from: 'a', to: 'b' });
+    recordUpdates(doc, {
+      '1': [change('x', '2026-12-20T00:00:00Z')],
+      '2': [change('y', '2026-12-22T00:00:00Z')],
+    });
+    recordUpdates(doc, {
+      '1': [change('x', '2026-12-20T00:00:00Z'), change('z', '2026-12-21T00:00:00Z')],
+    });
+    expect(doc.updates['1'].changes.map((item) => item.id)).toEqual(['x', 'z']);
+    expect(
+      new CollectionBuilder(doc, {
+        schemaVersion: 1,
+        revision: 0,
+        issues: {},
+        queries: {},
+      }).updatedIds()
+    ).toEqual(['2', '1']);
+    expect(summarizeUpdate(doc.updates['1'])).toBe('Status: a → b (+1 more)');
+
+    const many = Array.from({ length: MAX_CHANGES_PER_ISSUE + 5 }, (_, index) =>
+      change(`m${index}`, `2026-12-23T00:00:${String(index).padStart(2, '0')}Z`)
+    );
+    recordUpdates(doc, { '3': many });
+    expect(doc.updates['3'].changes).toHaveLength(MAX_CHANGES_PER_ISSUE);
+
+    dismissUpdates(doc, ['1', '3']);
+    expect(Object.keys(doc.updates)).toEqual(['2']);
+  });
+
+  it('migrates schema 2 documents to an empty Updated collection', () => {
+    expect(migrate({ schemaVersion: 2, containers: [] }).updates).toEqual({});
+  });
+});
+
+describe('Updated through refreshes', () => {
+  async function setup() {
+    const jira = new FakeJira([
+      {
+        id: '101',
+        key: 'ALPHA-1',
+        summary: 'Mine',
+        assignee: 'acc-me',
+        priority: 'Medium',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+      {
+        id: '102',
+        key: 'ALPHA-2',
+        summary: 'Also mine',
+        assignee: 'acc-me',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const store = new ProfileStore(mkdtempSync(path.join(tmpdir(), 'jira-personal-updates-')), {
+      siteUrl: SITE,
+      accountId: jira.me,
+    });
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(new JiraClient(jira.transport), store, {
+      maxIssues: () => 100,
+    });
+    return {
+      jira,
+      store,
+      sync,
+      builder: () => new CollectionBuilder(store.personal.current, store.cache.current),
+    };
+  }
+
+  it('records who changed what, keeps it until dismissed and tracks reassigned issues', async () => {
+    const { jira, store, sync, builder } = await setup();
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual([]);
+
+    jira.change(
+      '101',
+      { status: 'In Progress', statusCategory: 'indeterminate' },
+      { field: 'status', from: 'To Do', to: 'In Progress' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    jira.change(
+      '102',
+      { assignee: 'acc-colleague' },
+      { field: 'assignee', from: 'Me Example', to: 'User acc-colleague' },
+      '2026-12-22T10:00:00.000+0000'
+    );
+    jira.issues.set('103', {
+      id: '103',
+      key: 'ALPHA-3',
+      summary: 'New',
+      assignee: 'acc-me',
+      updated: '2026-12-22T11:00:00.000+0000',
+    });
+    await sync.refresh();
+
+    expect(builder().updatedIds()).toEqual(['103', '102', '101']);
+    const row = builder().row('101');
+    expect(row.update?.changes.map(describeChange)).toEqual(['Status: To Do → In Progress']);
+    expect(row.update?.changes[0].author).toBe('User acc-colleague');
+    expect(builder().row('102').update?.changes.map(describeChange)).toEqual([
+      'Assignee: Me Example → User acc-colleague',
+    ]);
+    expect(builder().row('103').update?.changes.map(describeChange)).toEqual([
+      'New in Assigned to me',
+    ]);
+    expect(
+      builder()
+        .collection('updated')!
+        .rows.map((item) => item.issue.key)
+    ).toEqual(['ALPHA-3', 'ALPHA-2', 'ALPHA-1']);
+
+    // Nothing changes: nothing new is recorded. Dismissed issues stay away.
+    await store.personal.update((doc) => dismissUpdates(doc, ['101', '103']));
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual(['102']);
+
+    // The reassigned issue is neither assigned nor in a list. After a dismissal
+    // it stays watched, and its next change appears again as unread.
+    await store.personal.update((doc) => {
+      doc.updates['102'].unread = false;
+      dismissUpdates(doc, ['102']);
+    });
+    expect(builder().updatedIds()).toEqual([]);
+    jira.change(
+      '102',
+      { status: 'Done', statusCategory: 'done' },
+      { field: 'status', from: 'To Do', to: 'Done' },
+      '2026-12-23T09:00:00.000+0000',
+      jira.me
+    );
+    await sync.refresh();
+    const update = builder().row('102').update!;
+    expect(update.unread).toBe(true);
+    expect(update.changes.map(describeChange)).toEqual(['Status: To Do → Done']);
+    expect(update.changes[0].byMe).toBe(true);
+    expect(store.personal.current.watched).toEqual(expect.arrayContaining(['101', '102', '103']));
+    expect(jira.writeRequests()).toEqual([]);
+  });
+
+  it('uses snapshot differences when the history cannot be read', async () => {
+    const { jira, sync, builder } = await setup();
+    await sync.refresh();
+    jira.changelogFails = true;
+    jira.change(
+      '101',
+      { priority: 'High' },
+      { field: 'priority', from: 'Medium', to: 'High' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    await sync.refresh();
+    expect(builder().row('101').update?.changes.map(describeChange)).toEqual([
+      'Priority: Medium → High',
+    ]);
+  });
+});
+
+describe('read and unread updates', () => {
+  it('is unread when recorded, read after marking, unread again on a new change', () => {
+    const doc = emptyDoc();
+    const change = (id: string, at: string) => ({ id, at, field: 'status', from: 'a', to: 'b' });
+    recordUpdates(doc, {
+      '1': [change('x', '2026-12-20T00:00:00Z')],
+      '2': [change('y', '2026-12-21T00:00:00Z')],
+    });
+    expect(unreadUpdateCount(doc)).toBe(2);
+
+    markUpdatesRead(doc, ['1', 'missing'], true);
+    expect(doc.updates['1'].unread).toBe(false);
+    expect(unreadUpdateCount(doc)).toBe(1);
+
+    // The same change seen again keeps the read state; a new change does not.
+    recordUpdates(doc, { '1': [change('x', '2026-12-20T00:00:00Z')] });
+    expect(doc.updates['1'].unread).toBe(false);
+    recordUpdates(doc, { '1': [change('z', '2026-12-22T00:00:00Z')] });
+    expect(doc.updates['1'].unread).toBe(true);
+
+    markUpdatesRead(doc, ['2'], true);
+    markUpdatesRead(doc, ['2'], false);
+    expect(doc.updates['2'].unread).toBe(true);
+  });
+
+  it('treats updates of an older document as unread', () => {
+    const doc = migrate({
+      schemaVersion: 3,
+      updates: { '1': { issueId: '1', lastChangedAt: 'x', changes: [] } },
+    });
+    expect(doc.updates['1'].unread).toBe(true);
+  });
+});
+
+describe('Updated review regressions', () => {
+  async function window(jira: FakeJira, root: string, updatesEnabled = true) {
+    const store = new ProfileStore(root, { siteUrl: SITE, accountId: jira.me });
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(new JiraClient(jira.transport), store, {
+      maxIssues: () => 100,
+      updatesEnabled: () => updatesEnabled,
+    });
+    return {
+      store,
+      sync,
+      builder: () => new CollectionBuilder(store.personal.current, store.cache.current),
+    };
+  }
+  const issue = (id: string, extra: Partial<FakeIssue> = {}): FakeIssue => ({
+    id,
+    key: `ALPHA-${id}`,
+    summary: 's',
+    assignee: 'acc-me',
+    project: 'ALPHA',
+    priority: 'Medium',
+    updated: '2026-12-20T10:00:00.000+0000',
+    ...extra,
+  });
+  const root = () => mkdtempSync(path.join(tmpdir(), 'jira-personal-updated-review-'));
+
+  it('R1: an issue in several queries gives each change once', async () => {
+    const jira = new FakeJira([issue('1')]);
+    const { store, sync, builder } = await window(jira, root());
+    await store.personal.update((doc) => {
+      createContainer(doc, { kind: 'smart', name: 'S', parentId: null, jql: 'project = ALPHA' });
+    });
+    await sync.refresh();
+    jira.change(
+      '1',
+      { status: 'Done' },
+      { field: 'status', from: 'To Do', to: 'Done' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    await sync.refresh();
+    expect(
+      builder()
+        .row('1')
+        .update?.changes.map((change) => change.id)
+    ).toEqual(['h:1:0']);
+  });
+
+  it('R2: a search between two refreshes does not hide a change', async () => {
+    const jira = new FakeJira([issue('1')]);
+    const { sync, builder } = await window(jira, root());
+    await sync.refresh();
+    jira.change(
+      '1',
+      { priority: 'High' },
+      { field: 'priority', from: 'Medium', to: 'High' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    await sync.search('ALPHA-1', SITE);
+    await sync.refresh();
+    expect(builder().row('1').update?.changes.map(describeChange)).toEqual([
+      'Priority: Medium → High',
+    ]);
+  });
+
+  it('R3: changes survive a failed personal write and are stored once', async () => {
+    const jira = new FakeJira([issue('1')]);
+    const { store, sync, builder } = await window(jira, root());
+    await sync.refresh();
+    jira.change(
+      '1',
+      { status: 'Done' },
+      { field: 'status', from: 'To Do', to: 'Done' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    const original = store.personal.update.bind(store.personal);
+    const spy = vi.spyOn(store.personal, 'update').mockRejectedValueOnce(new Error('locked'));
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual([]);
+    expect(Object.keys(store.cache.current.pendingChanges ?? {})).toHaveLength(1);
+    spy.mockImplementation(original);
+
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual(['1']);
+    expect(store.cache.current.pendingChanges).toEqual({});
+
+    // A batch delivered again (its removal from the cache failed) is not applied twice.
+    const batch = { '1': builder().row('1').update!.changes };
+    await store.personal.update((doc) => {
+      dismissUpdates(doc, ['1']);
+      deliverChangeBatch(doc, doc.deliveredBatches[0], batch);
+    });
+    expect(builder().updatedIds()).toEqual([]);
+  });
+
+  it('R4: a dismiss or read mark skips a change that the user did not see', () => {
+    const doc = emptyDoc();
+    const change = (id: string, at: string) => ({ id, at, field: 'status' });
+    recordUpdates(doc, { '1': [change('x', '2026-12-20T00:00:00Z')] });
+    recordUpdates(doc, { '1': [change('y', '2026-12-21T00:00:00Z')] });
+    markUpdatesRead(doc, ['1'], true, { '1': 'x' });
+    expect(doc.updates['1'].unread).toBe(true);
+    dismissUpdates(doc, ['1'], { '1': 'x' });
+    expect(doc.updates['1']).toBeDefined();
+    dismissUpdates(doc, ['1'], { '1': 'y' });
+    expect(doc.updates['1']).toBeUndefined();
+  });
+
+  it('R5: an older refresh does not report a lost access that a newer refresh disproved', () => {
+    expect(
+      detectChanges({
+        previous: { '1': snapshot() },
+        fresh: [],
+        missing: [],
+        newlyAssigned: [],
+        histories: new Map(),
+        now: '2026-12-23T10:00:00Z',
+      })
+    ).toEqual({});
+  });
+
+  it('R6: a cut history falls back to the snapshot difference', async () => {
+    const jira = new FakeJira([issue('1')]);
+    const { sync, builder } = await window(jira, root());
+    await sync.refresh();
+    jira.change(
+      '1',
+      { priority: 'High' },
+      { field: 'priority', from: 'Medium', to: 'High' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    const client = (sync as unknown as { client: JiraClient }).client;
+    vi.spyOn(client, 'changelogs').mockResolvedValueOnce({
+      histories: new Map([
+        [
+          '1',
+          [
+            {
+              id: 'part',
+              created: '2026-12-21T09:00:00.000+0000',
+              items: [{ field: 'labels', from: 'a', to: 'b' }],
+            },
+          ],
+        ],
+      ]),
+      complete: false,
+    });
+    await sync.refresh();
+    expect(builder().row('1').update?.changes.map(describeChange)).toEqual([
+      'Priority: Medium → High',
+    ]);
+  });
+
+  it('R9, R10, R11, R12: time zones, Rank only, known issue newly assigned, history after the snapshot', () => {
+    const base = {
+      missing: [],
+      newlyAssigned: [],
+      histories: new Map(),
+      now: '2026-12-23T10:00:00Z',
+    };
+    // The same moment in two notations is not a change.
+    expect(
+      detectChanges({
+        ...base,
+        previous: { '1': snapshot({ updated: '2026-12-20T10:00:00.000+0000' }) },
+        fresh: [snapshot({ updated: '2026-12-20T10:00:00.000Z' })],
+      })
+    ).toEqual({});
+    // Only Rank changed.
+    const rank = new Map([
+      [
+        '1',
+        [
+          {
+            id: 'r',
+            created: '2026-12-21T10:00:00.000+0000',
+            items: [{ field: 'Rank', from: 'a', to: 'b' }],
+          },
+        ],
+      ],
+    ]);
+    expect(
+      detectChanges({
+        ...base,
+        previous: { '1': snapshot() },
+        fresh: [snapshot({ updated: '2026-12-21T10:00:00.000+0000' })],
+        histories: rank,
+      })
+    ).toEqual({});
+    // A known, unchanged issue that appears in Assigned to me.
+    expect(
+      detectChanges({
+        ...base,
+        previous: { '1': snapshot() },
+        fresh: [snapshot()],
+        newlyAssigned: ['1'],
+      })['1'].map((change) => change.field)
+    ).toEqual(['New in Assigned to me']);
+    // A history entry newer than the fresh snapshot waits for the next refresh.
+    const ahead = new Map([
+      [
+        '1',
+        [
+          {
+            id: 'a',
+            created: '2026-12-21T10:00:00.000+0000',
+            items: [{ field: 'status', from: 'A', to: 'B' }],
+          },
+          {
+            id: 'b',
+            created: '2026-12-22T10:00:00.000+0000',
+            items: [{ field: 'status', from: 'B', to: 'C' }],
+          },
+        ],
+      ],
+    ]);
+    expect(
+      detectChanges({
+        ...base,
+        previous: { '1': snapshot() },
+        fresh: [snapshot({ status: 'B', updated: '2026-12-21T10:00:00.000+0000' })],
+        histories: ahead,
+      })['1'].map((change) => change.id)
+    ).toEqual(['h:a:0']);
+  });
+
+  it('R15: reads history times given as Unix seconds', async () => {
+    const transport = vi.fn(async () => ({
+      status: 200,
+      headers: {},
+      body: {
+        issueChangeLogs: [
+          {
+            issueId: '1',
+            changeHistories: [
+              {
+                id: 'h',
+                created: 1492070429,
+                items: [{ field: 'status', fromString: 'A', toString: 'B' }],
+              },
+            ],
+          },
+        ],
+      },
+    }));
+    const result = await new JiraClient(transport as never).changelogs(['1']);
+    expect(result.histories.get('1')?.[0]).toMatchObject({
+      created: '2017-04-13T08:00:29.000Z',
+      items: [{ field: 'status', from: 'A', to: 'B' }],
+    });
+  });
+
+  it('turning the Updated flow off stops change detection and history requests', async () => {
+    const jira = new FakeJira([issue('1')]);
+    const { sync, builder, store } = await window(jira, root(), false);
+    await sync.refresh();
+    jira.change(
+      '1',
+      { status: 'Done' },
+      { field: 'status', from: 'To Do', to: 'Done' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    await sync.refresh();
+    expect(store.personal.current.updates).toEqual({});
+    expect(
+      jira.requests.some((request) => request.path === '/rest/api/3/changelog/bulkfetch')
+    ).toBe(false);
+    const hidden = new CollectionBuilder(
+      store.personal.current,
+      store.cache.current,
+      new Date(),
+      false
+    );
+    expect(hidden.collection('updated')).toBeUndefined();
+    expect(builder().updatedIds()).toEqual([]);
+  });
+});

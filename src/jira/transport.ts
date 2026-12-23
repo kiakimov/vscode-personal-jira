@@ -30,6 +30,11 @@ export const ALLOWED_OPERATIONS: readonly AllowedOperation[] = [
     path: /^\/rest\/api\/3\/issue\/bulkfetch$/,
     purpose: 'Read issues by ID; POST carries the ID list and does not write',
   },
+  {
+    method: 'POST',
+    path: /^\/rest\/api\/3\/changelog\/bulkfetch$/,
+    purpose: 'Read change histories by issue ID; POST carries the ID list and does not write',
+  },
   { method: 'GET', path: /^\/rest\/api\/3\/issue\/[A-Za-z0-9-]+$/, purpose: 'Read one issue' },
   {
     method: 'GET',

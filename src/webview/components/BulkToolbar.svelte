@@ -88,6 +88,39 @@
       </button>
     {/if}
 
+    {#if app.isUpdated || app.hasUpdates(ids)}
+      <button
+        type="button"
+        class="tool"
+        title="Remove the selected issues from Updated. Jira is not changed."
+        data-testid="bulk-dismiss"
+        onclick={() => app.dismissUpdates(ids)}
+      >
+        <Icon name="x" size={12} />
+        Dismiss
+      </button>
+      <button
+        type="button"
+        class="tool"
+        title="Mark the changes of the selected issues as read (Shift+U)"
+        disabled={!app.hasUnread(ids)}
+        data-testid="bulk-mark-read"
+        onclick={() => app.markRead(ids, true)}
+      >
+        Mark as read
+      </button>
+      <button
+        type="button"
+        class="tool"
+        title="Mark the changes of the selected issues as unread (Shift+U)"
+        disabled={!app.hasRead(ids)}
+        data-testid="bulk-mark-unread"
+        onclick={() => app.markRead(ids, false)}
+      >
+        Mark as unread
+      </button>
+    {/if}
+
     {#if ids.length === 1}
       <button
         type="button"
@@ -156,6 +189,11 @@
     border-radius: 3px;
     cursor: pointer;
   }
+  .tool:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
 
   .link {
     margin-left: auto;

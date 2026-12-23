@@ -46,6 +46,29 @@ export function issueActions(issueIds: string[], fromContainerId?: string): Issu
     run: () => app.setPriority(issueIds, null),
   });
 
+  if (app.isUpdated || app.hasUpdates(issueIds)) {
+    actions.push({
+      id: 'dismiss',
+      label: 'Dismiss from Updated',
+      run: () => app.dismissUpdates(issueIds),
+      separator: true,
+    });
+  }
+  if (app.hasUnread(issueIds)) {
+    actions.push({
+      id: 'mark-read',
+      label: 'Mark as read (Shift+U)',
+      run: () => app.markRead(issueIds, true),
+    });
+  }
+  if (app.hasRead(issueIds)) {
+    actions.push({
+      id: 'mark-unread',
+      label: 'Mark as unread (Shift+U)',
+      run: () => app.markRead(issueIds, false),
+    });
+  }
+
   const allFavorite = issueIds.every((id) => app.rowById.get(id)?.meta.favorite);
   actions.push({
     id: 'favorite',

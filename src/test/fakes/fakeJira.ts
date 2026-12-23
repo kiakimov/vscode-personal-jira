@@ -38,6 +38,11 @@ export interface FakeJiraOptions {
 export class FakeJira {
   readonly issues = new Map<string, FakeIssue>();
   readonly requests: JiraRequest[] = [];
+  /** Change histories by issue ID, in Jira's raw format. */
+  readonly histories = new Map<string, Array<Record<string, unknown>>>();
+  private historySequence = 0;
+  /** Set to make the change history endpoint fail. */
+  changelogFails = false;
   readonly me: string;
   pageSize: number;
   failures: NonNullable<FakeJiraOptions['failures']>;
@@ -184,6 +189,17 @@ export class FakeJira {
         issueErrors: missing.map((id) => ({ errorMessages: [`Issue ${id} does not exist`] })),
       });
     }
+    if (method === 'POST' && path === '/rest/api/3/changelog/bulkfetch') {
+      if (this.changelogFails) {
+        return { status: 500, headers: {}, body: {} };
+      }
+      const ids = (body.issueIdsOrKeys as string[]) ?? [];
+      return this.ok({
+        issueChangeLogs: ids
+          .filter((id) => this.histories.has(id))
+          .map((id) => ({ issueId: id, changeHistories: this.histories.get(id) })),
+      });
+    }
     const issueMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)(\/comment)?$/);
     if (method === 'GET' && issueMatch) {
       const issue = this.find(decodeURIComponent(issueMatch[1]));
@@ -218,6 +234,32 @@ export class FakeJira {
     };
   }
 
+  /**
+   * Changes an issue like a user in Jira would: the field, the update time and
+   * the change history.
+   */
+  change(
+    issueId: string,
+    patch: Partial<FakeIssue>,
+    item: { field: string; from?: string; to?: string },
+    at: string,
+    author = 'acc-colleague'
+  ): void {
+    const issue = this.issues.get(issueId)!;
+    Object.assign(issue, patch, { updated: at });
+    const list = this.histories.get(issueId) ?? [];
+    list.push({
+      id: String(++this.historySequence),
+      created: at,
+      author: {
+        accountId: author,
+        displayName: author === this.me ? 'Me Example' : `User ${author}`,
+      },
+      items: [{ field: item.field, fromString: item.from ?? null, toString: item.to ?? null }],
+    });
+    this.histories.set(issueId, list);
+  }
+
   /** Requests that are not reads. Used to prove that Jira stays unchanged. */
   writeRequests(): JiraRequest[] {
     return this.requests.filter(
@@ -225,7 +267,8 @@ export class FakeJira {
         !(
           request.method === 'GET' ||
           request.path === '/rest/api/3/search/jql' ||
-          request.path === '/rest/api/3/issue/bulkfetch'
+          request.path === '/rest/api/3/issue/bulkfetch' ||
+          request.path === '/rest/api/3/changelog/bulkfetch'
         )
     );
   }

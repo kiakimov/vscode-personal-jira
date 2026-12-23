@@ -19,6 +19,10 @@
 
   const payload = $derived(app.payload);
   const sync = $derived(payload?.sync);
+  /** Displayed issues with unread changes, for "Mark all as read". */
+  const unreadVisible = $derived(
+    app.displayedIds.filter((id) => app.rowById.get(id)?.update?.unread)
+  );
 </script>
 
 {#if payload}
@@ -47,6 +51,18 @@
       <Icon name="refresh" />
       <span>Refresh</span>
     </button>
+    {#if payload.kind === 'updated'}
+      <button
+        type="button"
+        class="tool"
+        data-testid="mark-all-read"
+        title="Mark the changes of all shown issues as read. Nothing is dismissed."
+        disabled={unreadVisible.length === 0}
+        onclick={() => app.markRead(unreadVisible, true)}
+      >
+        Mark all as read
+      </button>
+    {/if}
     <button
       type="button"
       class="tool"

@@ -6,7 +6,14 @@
   import { untrack } from 'svelte';
   import { PERSONAL_PRIORITIES, type PersonalPriority } from '../../shared/types';
   import { app } from '../lib/app.svelte';
-  import { formatDate, isTextTarget, JIRA_PRIORITY_HINT, PERSONAL_PRIORITY_HINT } from '../lib/format';
+  import { describeAuthor, describeChange } from '../../shared/updates';
+  import {
+    formatChangeTime,
+    formatDate,
+    isTextTarget,
+    JIRA_PRIORITY_HINT,
+    PERSONAL_PRIORITY_HINT,
+  } from '../lib/format';
   import { send } from '../lib/messages';
   import Icon from './Icon.svelte';
   import RichText from './RichText.svelte';
@@ -196,6 +203,47 @@
               <dd>{issue.sprints.join(', ')}</dd>
             {/if}
           </dl>
+        {/if}
+
+        {#if row.update}
+          <section class="changes" aria-labelledby="detail-changes" data-testid="detail-changes">
+            <div class="changes-head">
+              <h3 id="detail-changes">Changes</h3>
+              <span class="read-state" data-testid="detail-read-state">
+                {row.update.unread ? 'Unread' : 'Read'}
+              </span>
+              <span class="grow"></span>
+              <button
+                type="button"
+                class="tool"
+                title="Mark these changes as {row.update.unread ? 'read' : 'unread'} (Shift+U in the list)"
+                data-testid="detail-toggle-read"
+                onclick={() => app.markRead([id], Boolean(row.update?.unread))}
+              >
+                {row.update.unread ? 'Mark as read' : 'Mark as unread'}
+              </button>
+              <button
+                type="button"
+                class="tool"
+                title="Remove this issue from Updated. Jira is not changed."
+                data-testid="detail-dismiss"
+                onclick={() => app.dismissUpdates([id])}
+              >
+                <Icon name="x" size={12} />
+                Dismiss
+              </button>
+            </div>
+            <ol class="change-list">
+              {#each [...row.update.changes].reverse() as change (change.id)}
+                <li data-testid="detail-change">
+                  <span class="change-text">{describeChange(change)}</span>
+                  <span class="muted">
+                    {[describeAuthor(change), formatChangeTime(change.at)].filter(Boolean).join(' · ')}
+                  </span>
+                </li>
+              {/each}
+            </ol>
+          </section>
         {/if}
 
         <section class="personal" aria-labelledby="only-for-me" data-testid="only-for-me">
@@ -507,6 +555,42 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+  }
+
+  .changes {
+    margin-bottom: 12px;
+  }
+
+  .changes-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .read-state {
+    padding: 0 4px;
+    border: 1px solid var(--vscode-widget-border, currentColor);
+    border-radius: 3px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .change-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .change-list li {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 0;
+    border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+  }
+
+  .change-text {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 
   .personal {

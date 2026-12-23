@@ -266,3 +266,69 @@ export function details(issueId = '10001'): IssueDetails {
     commentTotal: 3,
   };
 }
+
+/** Synthetic Jira changes: ALPHA-2 has two changes (the newest by me), BETA-7 one event. */
+export function withUpdates(rows: IssueRow[]): IssueRow[] {
+  const updates: Record<string, IssueRow['update']> = {
+    '10002': {
+      issueId: '10002',
+      unread: true,
+      lastChangedAt: '2026-03-10T08:30:00.000Z',
+      changes: [
+        {
+          id: 'ch-1',
+          at: '2026-03-09T08:00:00.000Z',
+          author: 'Grace Sample',
+          field: 'priority',
+          from: 'Medium',
+          to: 'High',
+        },
+        {
+          id: 'ch-2',
+          at: '2026-03-10T08:30:00.000Z',
+          author: 'Ada Example',
+          byMe: true,
+          field: 'status',
+          from: 'To Do',
+          to: 'In Progress',
+        },
+      ],
+    },
+    '20007': {
+      issueId: '20007',
+      unread: false,
+      lastChangedAt: '2026-03-10T07:00:00.000Z',
+      changes: [{ id: 'ch-3', at: '2026-03-10T07:00:00.000Z', field: 'New in Assigned to me' }],
+    },
+  };
+  return rows.map((item) =>
+    updates[item.issue.id] ? { ...item, update: updates[item.issue.id] } : item
+  );
+}
+
+/** The "Today" list where two rows have undismissed changes. */
+export function listWithUpdatesPayload(
+  overrides: Partial<CollectionPayload> = {}
+): CollectionPayload {
+  return listPayload({ rows: withUpdates(todayRows()), ...overrides });
+}
+
+/** The automatically filled "Updated" collection, newest change first. */
+export function updatedPayload(overrides: Partial<CollectionPayload> = {}): CollectionPayload {
+  const rows = withUpdates(todayRows())
+    .filter((item) => item.update)
+    .map((item) => ({ ...item, sourceContainerId: undefined }));
+  return listPayload({
+    id: 'updated',
+    title: 'Updated',
+    kind: 'updated',
+    selectedLists: [],
+    listFacets: [],
+    manualOrder: false,
+    acceptsDrops: false,
+    rows,
+    board: [],
+    boardRows: [],
+    ...overrides,
+  });
+}

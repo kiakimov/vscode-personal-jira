@@ -60,7 +60,12 @@ export type WebviewToHost =
       fromContainerId?: string;
     }
   /** Load issue details for the side pane. */
-  | { type: 'loadDetails'; issueId: string }
+  | {
+      type: 'loadDetails';
+      issueId: string;
+      /** Newest change of the issue's update that the user sees, if any. */
+      seenChangeId?: string;
+    }
   /** Open the issue in the browser. */
   | { type: 'openInJira'; issueId: string }
   /** Open an external link from issue content. */
@@ -75,6 +80,27 @@ export type WebviewToHost =
    * no folder or list creates a new top-level list.
    */
   | { type: 'addToListByName'; issueIds: string[]; name: string }
+  /** Remove issues from the "Updated" collection. Jira is not changed. */
+  | {
+      type: 'dismissUpdates';
+      issueIds: string[];
+      /**
+       * Newest change ID that the user saw, by issue ID. An update with a newer
+       * change (from another window) is kept.
+       */
+      seen?: Record<string, string>;
+    }
+  /**
+   * Mark updates as read or unread. Opening the issue details also marks its
+   * update as read on the host.
+   */
+  | {
+      type: 'markUpdatesRead';
+      issueIds: string[];
+      read: boolean;
+      /** Newest change ID that the user saw, by issue ID. Newer changes stay unread. */
+      seen?: Record<string, string>;
+    }
   /** Search Jira. */
   | { type: 'search'; query: string }
   /** Refresh Jira data. */

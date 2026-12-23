@@ -14,8 +14,10 @@ import {
   membershipsOf,
   moveContainer,
   moveIssues,
+  unreadUpdateCount,
 } from '../core/personal';
 import type { BuiltinCollectionId, Container } from '../shared/types';
+import { summarizeUpdate } from '../shared/updates';
 
 /** A node of the navigation tree. */
 export type NavNode =
@@ -30,6 +32,7 @@ const TREE_MIME = 'application/vnd.code.tree.jirapersonal.navigation';
 /** Built-in collections and their icons. */
 const BUILTINS: Array<{ id: BuiltinCollectionId; label: string; icon: string }> = [
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { id: 'updated', label: 'Updated', icon: 'bell-dot' },
   { id: 'assigned', label: 'Assigned to me', icon: 'account' },
   { id: 'all', label: 'All my lists', icon: 'list-flat' },
   { id: 'favorites', label: 'Favorites', icon: 'star-full' },
@@ -56,7 +59,9 @@ export class NavigationTree
     }
     if (!node) {
       return [
-        ...BUILTINS.map((item) => ({ type: 'builtin' as const, id: item.id })),
+        ...BUILTINS.filter((item) => item.id !== 'updated' || this.app.updatesEnabled).map(
+          (item) => ({ type: 'builtin' as const, id: item.id })
+        ),
         { type: 'section', id: 'folders' },
         { type: 'section', id: 'smart' },
       ];
@@ -118,7 +123,11 @@ export class NavigationTree
         const item = new vscode.TreeItem(meta.label, vscode.TreeItemCollapsibleState.None);
         item.id = `builtin:${node.id}`;
         item.iconPath = new vscode.ThemeIcon(meta.icon);
-        if (node.id !== 'search' && builder) {
+        if (node.id === 'updated' && builder) {
+          const unread = this.app.store ? unreadUpdateCount(this.app.store.personal.current) : 0;
+          const total = builder.count('updated');
+          item.description = unread ? `${unread} new · ${total}` : String(total);
+        } else if (node.id !== 'search' && builder) {
           item.description = String(builder.count(node.id));
         }
         item.contextValue = `builtin.${node.id}`;
@@ -176,12 +185,14 @@ export class NavigationTree
           : node.issueId;
         const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
         item.id = `issue:${node.containerId}:${node.issueId}`;
-        item.iconPath = new vscode.ThemeIcon(row?.meta.favorite ? 'star-full' : 'circle-outline');
+        item.iconPath = new vscode.ThemeIcon(
+          row?.update ? 'bell-dot' : row?.meta.favorite ? 'star-full' : 'circle-outline'
+        );
         const personal = row?.meta.personalPriority ?? '—';
         item.description = issue?.unavailable
           ? 'Unavailable'
-          : `${personal} · Jira: ${issue?.priority ?? 'none'} · ${issue?.status ?? ''}`;
-        item.tooltip = `Personal priority: ${personal}\nJira priority: ${issue?.priority ?? 'none'}\nStatus: ${issue?.status ?? ''}`;
+          : `${row?.update ? 'Changed · ' : ''}${personal} · Jira: ${issue?.priority ?? 'none'} · ${issue?.status ?? ''}`;
+        item.tooltip = `Personal priority: ${personal}\nJira priority: ${issue?.priority ?? 'none'}\nStatus: ${issue?.status ?? ''}${row?.update ? `\nChanged: ${summarizeUpdate(row.update)}` : ''}`;
         item.contextValue = 'issue';
         item.command = {
           command: 'jiraPersonal.openCollection',

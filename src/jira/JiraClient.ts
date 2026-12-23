@@ -47,6 +47,70 @@ export interface FetchResult {
   unknown: string[];
 }
 
+/** One entry of an issue change history. */
+export interface ChangeHistory {
+  /** History entry ID. */
+  id: string;
+  /** Time of the change (ISO 8601). */
+  created: string;
+  /** Author account ID. */
+  authorId?: string;
+  /** Author display name. */
+  author?: string;
+  /** Changed fields. */
+  items: Array<{ field: string; from?: string; to?: string }>;
+}
+
+/** Issues per change history request. */
+const CHANGELOG_BATCH = 100;
+
+/** History entries per page. */
+const CHANGELOG_PAGE = 1000;
+
+/** Pages per batch before the history read stops. */
+const CHANGELOG_MAX_PAGES = 5;
+
+/** Maps one raw history entry. */
+function toHistory(raw: unknown): ChangeHistory | undefined {
+  const entry = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined;
+  const id = typeof entry?.id === 'string' ? entry.id : undefined;
+  // The OpenAPI schema says date-time text, its example shows Unix seconds.
+  const createdValue = entry?.created;
+  const created =
+    typeof createdValue === 'string'
+      ? createdValue
+      : typeof createdValue === 'number' && Number.isFinite(createdValue)
+        ? new Date(createdValue < 1e12 ? createdValue * 1000 : createdValue).toISOString()
+        : undefined;
+  if (!entry || !id || !created) {
+    return undefined;
+  }
+  const author =
+    entry.author && typeof entry.author === 'object'
+      ? (entry.author as Record<string, unknown>)
+      : {};
+  const items = (Array.isArray(entry.items) ? entry.items : []).map(
+    (item: Record<string, unknown>) => {
+      // "toString" is a Jira field here, not the object method.
+      const to: unknown = item
+        ? Object.getOwnPropertyDescriptor(item, 'toString')?.value
+        : undefined;
+      return {
+        field: typeof item?.field === 'string' ? item.field : '',
+        from: typeof item?.fromString === 'string' ? item.fromString : undefined,
+        to: typeof to === 'string' ? to : undefined,
+      };
+    }
+  );
+  return {
+    id,
+    created,
+    authorId: typeof author.accountId === 'string' ? author.accountId : undefined,
+    author: typeof author.displayName === 'string' ? author.displayName : undefined,
+    items,
+  };
+}
+
 /** Error for a successful response with an unexpected structure. */
 function unexpected(): JiraError {
   return new JiraError(
@@ -307,6 +371,58 @@ export class JiraClient {
       (confirmed ? missing : unknown).push(...notReturned);
     }
     return { issues, missing, unknown };
+  }
+
+  /**
+   * Reads the change histories of issues, oldest first.
+   * The result is cut after a page limit, so an issue with a very long history
+   * may miss its newest entries; callers then fall back to snapshot differences.
+   *
+   * @returns Histories by issue ID, and whether all pages were read.
+   */
+  async changelogs(
+    issueIds: string[]
+  ): Promise<{ histories: Map<string, ChangeHistory[]>; complete: boolean }> {
+    const histories = new Map<string, ChangeHistory[]>();
+    const unique = [...new Set(issueIds)];
+    let complete = true;
+    for (let start = 0; start < unique.length; start += CHANGELOG_BATCH) {
+      let nextPageToken: string | undefined;
+      let pages = 0;
+      do {
+        const body = (await this.request({
+          method: 'POST',
+          path: '/rest/api/3/changelog/bulkfetch',
+          body: {
+            issueIdsOrKeys: unique.slice(start, start + CHANGELOG_BATCH),
+            maxResults: CHANGELOG_PAGE,
+            ...(nextPageToken ? { nextPageToken } : {}),
+          },
+        })) as Record<string, unknown>;
+        if (!body || !Array.isArray(body.issueChangeLogs)) {
+          throw unexpected();
+        }
+        for (const log of body.issueChangeLogs as Array<Record<string, unknown>>) {
+          const issueId = typeof log.issueId === 'string' ? log.issueId : undefined;
+          if (!issueId || !Array.isArray(log.changeHistories)) {
+            continue;
+          }
+          const list = histories.get(issueId) ?? [];
+          list.push(
+            ...(log.changeHistories as unknown[])
+              .map(toHistory)
+              .filter((item): item is ChangeHistory => Boolean(item))
+          );
+          histories.set(issueId, list);
+        }
+        nextPageToken = typeof body.nextPageToken === 'string' ? body.nextPageToken : undefined;
+        pages++;
+      } while (nextPageToken && pages < CHANGELOG_MAX_PAGES);
+      if (nextPageToken) {
+        complete = false;
+      }
+    }
+    return { histories, complete };
   }
 
   /** Reads the description and the latest comments of one issue. */

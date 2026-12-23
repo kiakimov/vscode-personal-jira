@@ -1,7 +1,8 @@
 /**
  * Display texts for issue fields and columns.
  */
-import type { ColumnId, IssueRow, ViewMode } from '../../shared/types';
+import type { ColumnId, IssueChange, IssueRow, IssueUpdate, ViewMode } from '../../shared/types';
+import { describeAuthor, describeChange, summarizeUpdate } from '../../shared/updates';
 
 /** Column header labels. */
 export const COLUMN_LABELS: Record<ColumnId, string> = {
@@ -24,7 +25,7 @@ export const COLUMN_LABELS: Record<ColumnId, string> = {
 /** Default column widths in pixels. Summary takes the remaining space. */
 export const DEFAULT_WIDTHS: Partial<Record<ColumnId, number>> = {
   personalPriority: 84,
-  key: 96,
+  key: 112,
   jiraPriority: 96,
   status: 120,
   assignee: 140,
@@ -74,6 +75,37 @@ export function formatDate(value: string | undefined): string {
     return value;
   }
   return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+/** Short time of a change: "HH:MM" today, otherwise the date and the time. */
+export function formatChangeTime(iso: string | undefined, now: Date = new Date()): string {
+  if (!iso) {
+    return '';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return date.toDateString() === now.toDateString()
+    ? formatTime(iso)
+    : `${formatDate(iso)} ${formatTime(iso)}`;
+}
+
+/** One change with its author and time, for example "Status: A → B · you · 10:15". */
+export function changeText(change: IssueChange): string {
+  const author = describeAuthor(change);
+  return [describeChange(change), author, formatChangeTime(change.at)].filter(Boolean).join(' · ');
+}
+
+/** Changes of an update, newest first, one per line. */
+export function changeList(update: IssueUpdate): string {
+  return [...update.changes].reverse().map(changeText).join('\n');
+}
+
+/** Tooltip of the change marker: read state, the newest change and its time. */
+export function changeMarkerHint(update: IssueUpdate): string {
+  const state = update.unread ? 'Unread change' : 'Read change';
+  return `${state}: ${summarizeUpdate(update)} · ${formatChangeTime(update.lastChangedAt)}`;
 }
 
 /** Plain text of a table cell. Unavailable issues show no Jira fields. */
