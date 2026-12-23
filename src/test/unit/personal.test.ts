@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_INVOLVED_JQL,
   PersonalOperationError,
   SCHEMA_VERSION,
   addIssues,
@@ -232,7 +233,7 @@ describe('schema', () => {
       ],
     });
     expect(doc.meta).toEqual({ '1': { favorite: true } });
-    expect(doc.settings).toEqual({ inboxJql: 'project = A' });
+    expect(doc.settings).toEqual({ inboxJql: 'project = A', involvedJql: DEFAULT_INVOLVED_JQL });
     expect(doc.views.inbox.columns).toEqual(['key']);
     expect(doc.views.inbox.filters).toEqual({ text: 'x' });
     expect(doc.views.inbox.savedFilters[0].filters).toEqual({});

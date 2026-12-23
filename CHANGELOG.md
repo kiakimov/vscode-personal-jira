@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Updated: issues that changed in Jira since the last refresh, with who changed what, newest first, until you dismiss them. Changes are unread until you open the issue or mark them as read; the activity bar badge counts unread changes. Changed issues are marked in all views. Personal data moves to schema 3.
+- Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in (reporter, watcher), newest first, one entry per issue, until you dismiss it. Entries are unread until you open the issue or mark them as read; the activity bar badge counts unread entries; an optional VS Code pop-up announces new ones. Changed issues are marked in all views. Personal data moves to schema 4.
 - Jira Personal: organize Jira Cloud issues in personal folders, lists and smart lists.
 - Inbox, Assigned to me, All my lists, Favorites and Search Jira (key, link, text or JQL).
 - Lists work as labels: list chips on every issue, list intersections with facets of the other lists, and adding an issue to a list by name from the issue details.
@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The sidebar view title is just "Jira Personal".
-- New setting `jiraPersonal.updated.enabled` turns the Updated mailbox on or off.
+- Settings `jiraPersonal.notifications.enabled` and `jiraPersonal.notifications.showPopups`.
 - Windows of one profile share automatic refreshes: the timer and the start-up refresh run in only one window per interval, so more windows do not send more Jira requests. Manual refreshes and JQL changes still refresh at once.
 - Open Jira and content links in the VS Code integrated browser beside the panel. VS Code versions that support it reuse one tab for the Jira site.
 - New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).

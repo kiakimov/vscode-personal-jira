@@ -84,6 +84,7 @@ export class JiraPanel implements vscode.Disposable {
    */
   show(collectionId: CollectionId, issueId?: string): void {
     this.collectionId = collectionId;
+    const created = !this.panel;
     if (!this.panel) {
       this.create();
     } else {
@@ -93,10 +94,16 @@ export class JiraPanel implements vscode.Disposable {
     if (this.collectionId === 'search') {
       this.postSearch();
     }
-    if (issueId) {
+    if (issueId && created) {
+      // A new page cannot receive messages yet; it gets the selection when ready.
+      this.pendingSelection = issueId;
+    } else if (issueId) {
       this.post({ type: 'selectIssue', issueId });
     }
   }
+
+  /** Issue to select once a new page is ready. */
+  private pendingSelection: string | undefined;
 
   private create(): void {
     const panel = vscode.window.createWebviewPanel(
@@ -220,6 +227,10 @@ export class JiraPanel implements vscode.Disposable {
         this.postCollection();
         if (this.collectionId === 'search') {
           this.postSearch();
+        }
+        if (this.pendingSelection) {
+          this.post({ type: 'selectIssue', issueId: this.pendingSelection });
+          this.pendingSelection = undefined;
         }
         return;
       case 'refresh':

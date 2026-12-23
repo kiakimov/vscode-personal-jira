@@ -12,7 +12,7 @@ Organize Jira issues your own way inside VS Code. Put them in personal folders a
 ## Features
 
 - **Inbox** — your open assigned issues that you have not placed yet.
-- **Updated** — issues that changed in Jira since the last refresh: who changed what, newest first. Like email, a change is unread until you open the issue details or mark it as read; a new change makes it unread again. The activity bar badge counts unread changes. Issues stay in Updated until you dismiss them. A dismissed issue stays watched: its next change brings it back as unread, even if it is no longer assigned to you or in your lists. Each refresh reads watched issues by ID (100 per request), so a very long watch list makes refreshes slower. Changed issues are also marked in every view.
+- **Notifications** — a stream of everything that happens to your Inbox issues and to issues you are involved in (reporter or watcher, even when they are assigned to someone else), newest first: changes (who changed what), new issues ("Created" by their reporter, "New in Inbox" when an older issue is assigned to you, "Now involved" when you start watching one), and issues that leave these queries (closed or reassigned). One entry per issue. Like email, an entry is unread until you open the issue details or mark it as read; a new event makes it unread again. The activity bar badge counts unread entries, and a VS Code pop-up can announce new ones. Entries stay until you dismiss them. A dismissed issue stays watched: its next change brings it back as unread. Issues that are only in folders or smart lists do not appear here. Change the involved query with **Jira Personal: Change Involved Issues JQL (Notifications)…**. Each refresh reads watched issues by ID (100 per request), so a very long watch list makes refreshes slower. Changed issues are also marked in every view. @mentions are not detected: Jira has no reliable query for them.
 - **Assigned to me** — the full result of the assigned query, placed or not.
 - **All my lists** and **Favorites** — every placed issue once, and your starred issues.
 - **Lists as labels** — every issue shows chips of its lists. Click a chip to open the list. A list shows the other lists of its issues; click one to see only the issues that are in both, and keep narrowing. In the issue details, type a list name to add the issue to it; a new name creates a new list.
@@ -77,13 +77,14 @@ Any other method or path is refused before the request is sent. To check it, rea
 
 ## Settings
 
-| Setting                               | Default | Description                                                                                                                                                    |
-| ------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `jiraPersonal.refreshIntervalMinutes` | `5`     | Refresh while a view is visible. One window refreshes per interval for all windows. `0` turns the timer off; the start-up check then uses a 5-minute interval. |
-| `jiraPersonal.maxIssuesPerQuery`      | `1000`  | Issues loaded per query. Larger results are marked incomplete.                                                                                                 |
-| `jiraPersonal.updated.enabled`        | `true`  | The Updated mailbox. Off: no change detection, no history requests, no badge. Collected entries are kept.                                                      |
+| Setting                                 | Default | Description                                                                                                                                                    |
+| --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jiraPersonal.refreshIntervalMinutes`   | `5`     | Refresh while a view is visible. One window refreshes per interval for all windows. `0` turns the timer off; the start-up check then uses a 5-minute interval. |
+| `jiraPersonal.maxIssuesPerQuery`        | `1000`  | Issues loaded per query. Larger results are marked incomplete.                                                                                                 |
+| `jiraPersonal.notifications.enabled`    | `true`  | Notifications. Off: no change detection, no history requests, no badge. Collected notifications are kept.                                                      |
+| `jiraPersonal.notifications.showPopups` | `true`  | A VS Code pop-up for new notifications (focused window only). Works only when Notifications are on.                                                            |
 
-Both settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" JQL is personal data: change it with **Jira Personal: Change "Assigned to Me" JQL…**.
+All settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" and involved issues JQL are personal data: change them with **Jira Personal: Change "Assigned to Me" JQL…** and **Jira Personal: Change Involved Issues JQL (Notifications)…**.
 
 ## Contributing
 

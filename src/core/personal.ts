@@ -22,7 +22,7 @@ import {
 } from '../shared/types';
 
 /** Current schema version of the personal document. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Default JQL of the "Assigned to me" and "Inbox" collections. */
 export const DEFAULT_INBOX_JQL =
@@ -32,7 +32,16 @@ export const DEFAULT_INBOX_JQL =
 export interface PersonalSettings {
   /** JQL of the "Assigned to me" collection. */
   inboxJql: string;
+  /**
+   * JQL of issues you are involved in (reporter, watcher). Their changes and
+   * new issues also appear in Notifications. Empty turns it off.
+   */
+  involvedJql: string;
 }
+
+/** Default JQL of the issues you are involved in. */
+export const DEFAULT_INVOLVED_JQL =
+  '(reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 
 /** All personal data of one Jira site and account. */
 export interface PersonalDoc {
@@ -51,7 +60,7 @@ export interface PersonalDoc {
   /** Jira changes that the user has not dismissed yet, by issue ID. */
   updates: Record<string, IssueUpdate>;
   /**
-   * Issues that once reached "Updated". They stay watched after a dismissal,
+   * Issues that once reached "Notifications". They stay watched after a dismissal,
    * so their next change appears again, like a new email in a thread.
    */
   watched: string[];
@@ -73,7 +82,7 @@ export function emptyDoc(): PersonalDoc {
     updates: {},
     watched: [],
     deliveredBatches: [],
-    settings: { inboxJql: DEFAULT_INBOX_JQL },
+    settings: { inboxJql: DEFAULT_INBOX_JQL, involvedJql: DEFAULT_INVOLVED_JQL },
   };
 }
 
@@ -583,7 +592,7 @@ export function unreadUpdateCount(doc: PersonalDoc): number {
 }
 
 /**
- * Removes issues from the "Updated" collection. They stay watched, so a later
+ * Removes issues from the "Notifications" collection. They stay watched, so a later
  * change shows them again. An update with a change that the user has not seen
  * yet stays.
  */
@@ -774,7 +783,13 @@ export function migrate(raw: unknown): PersonalDoc {
       ]),
     ],
     deliveredBatches: Array.isArray(value.deliveredBatches) ? value.deliveredBatches : [],
-    settings: { inboxJql: value.settings?.inboxJql || base.settings.inboxJql },
+    settings: {
+      inboxJql: value.settings?.inboxJql || base.settings.inboxJql,
+      involvedJql:
+        typeof value.settings?.involvedJql === 'string'
+          ? value.settings.involvedJql
+          : base.settings.involvedJql,
+    },
   };
 }
 

@@ -49,7 +49,7 @@ export function issueActions(issueIds: string[], fromContainerId?: string): Issu
   if (app.isUpdated || app.hasUpdates(issueIds)) {
     actions.push({
       id: 'dismiss',
-      label: 'Dismiss from Updated',
+      label: 'Dismiss from Notifications',
       run: () => app.dismissUpdates(issueIds),
       separator: true,
     });

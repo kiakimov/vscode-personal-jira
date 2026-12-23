@@ -201,7 +201,7 @@ class AppState {
   /** True when the collection is a personal folder or list. */
   isContainer = $derived(this.payload?.kind === 'list' || this.payload?.kind === 'folder');
 
-  /** True for the automatically filled "Updated" collection. */
+  /** True for the automatically filled "Notifications" collection. */
   isUpdated = $derived(this.payload?.kind === 'updated');
 
   /**
@@ -459,7 +459,7 @@ class AppState {
   }
 
   /**
-   * Removes issues from the "Updated" collection. Rows leave that collection
+   * Removes issues from the "Notifications" collection. Rows leave that collection
    * and lose their change marker at once; Jira is not changed.
    */
   dismissUpdates(issueIds: string[]): void {

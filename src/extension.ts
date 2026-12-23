@@ -10,6 +10,7 @@ import { JiraPersonal } from './app/JiraPersonal';
 import { collectionContainerId, containerCollectionId } from './core/collections';
 import {
   DEFAULT_INBOX_JQL,
+  DEFAULT_INVOLVED_JQL,
   addIssues,
   childrenOf,
   createContainer,
@@ -31,6 +32,7 @@ import { parseQuery } from './jira/query';
 import { JiraPanel } from './providers/JiraPanel';
 import { NavigationTree, type NavNode } from './providers/NavigationTree';
 import { openLink } from './providers/browser';
+import { NotificationPopups } from './providers/NotificationPopups';
 import { pickContainer, pickPlacementTarget } from './providers/pickers';
 import { PERSONAL_PRIORITIES, type CollectionId, type ContainerKind } from './shared/types';
 
@@ -41,7 +43,8 @@ function settings() {
     // Clamped to one day: larger values overflow the Node.js timer range.
     refreshMinutes: Math.min(1440, Math.max(0, config.get<number>('refreshIntervalMinutes', 5))),
     maxIssues: Math.min(5000, Math.max(50, config.get<number>('maxIssuesPerQuery', 1000))),
-    updatesEnabled: config.get<boolean>('updated.enabled', true),
+    updatesEnabled: config.get<boolean>('notifications.enabled', true),
+    showPopups: config.get<boolean>('notifications.showPopups', true),
   };
 }
 
@@ -65,10 +68,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const doc = app.store?.personal.current;
     const count = doc && app.updatesEnabled ? unreadUpdateCount(doc) : 0;
     treeView.badge = count
-      ? { value: count, tooltip: `${count} unread Jira change${count === 1 ? '' : 's'} in Updated` }
+      ? {
+          value: count,
+          tooltip: `${count} unread Jira change${count === 1 ? '' : 's'} in Notifications`,
+        }
       : undefined;
   };
   context.subscriptions.push(app.onDidChange(updateBadge));
+
+  // Pop-ups for new notifications, in the focused window only.
+  const popups = new NotificationPopups({
+    app,
+    popupsEnabled: () => settings().showPopups,
+    focused: () => vscode.window.state.focused,
+    show: (text, action) => vscode.window.showInformationMessage(text, action),
+    open: (issueId) => panel.show('updated', issueId),
+  });
+  context.subscriptions.push(app.onDidChange(() => popups.update()));
 
   const register = (command: string, handler: (...args: never[]) => unknown) =>
     context.subscriptions.push(vscode.commands.registerCommand(command, handler));
@@ -433,14 +449,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!doc) {
       return;
     }
+    const generation = app.generation;
     const jql = await vscode.window.showInputBox({
       title: 'JQL of "Assigned to me" and Inbox',
       value: doc.settings.inboxJql,
       prompt: `Default: ${DEFAULT_INBOX_JQL}`,
     });
-    if (jql !== undefined) {
+    // The JQL belongs to the account it was shown for; another one may be signed in now.
+    if (jql !== undefined && generation === app.generation) {
       await app.mutate(undefined, (current) => {
         current.settings.inboxJql = jql.trim() || DEFAULT_INBOX_JQL;
+      });
+      void app.refresh();
+    }
+  });
+
+  register('jiraPersonal.setInvolvedJql', async () => {
+    const doc = app.store?.personal.current;
+    if (!doc) {
+      return;
+    }
+    const generation = app.generation;
+    const jql = await vscode.window.showInputBox({
+      title: 'JQL of issues you are involved in (for Notifications)',
+      value: doc.settings.involvedJql,
+      prompt: `Leave empty to watch only the Inbox. Default: ${DEFAULT_INVOLVED_JQL}`,
+    });
+    if (jql !== undefined && generation === app.generation) {
+      await app.mutate(undefined, (current) => {
+        current.settings.involvedJql = jql.trim();
       });
       void app.refresh();
     }

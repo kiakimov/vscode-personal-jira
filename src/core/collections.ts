@@ -24,6 +24,9 @@ import { childrenOf, containerPath, membershipsOf, subtreeIds, type PersonalDoc 
 /** Query ID of the "Assigned to me" result in the cache. */
 export const ASSIGNED_QUERY = 'assigned';
 
+/** Query ID of the issues you are involved in (reporter, watcher), for Notifications. */
+export const INVOLVED_QUERY = 'involved';
+
 /** Query ID of a smart list result in the cache. */
 export function smartQueryId(containerId: string): string {
   return `smart:${containerId}`;
@@ -81,7 +84,7 @@ export class CollectionBuilder {
     private readonly doc: PersonalDoc,
     private readonly cache: CacheDoc,
     private readonly now: Date = new Date(),
-    /** Whether the "Updated" flow is on. Off hides the collection and the change marks. */
+    /** Whether the "Notifications" flow is on. Off hides the collection and the change marks. */
     private readonly updatesEnabled = true
   ) {
     for (const membership of this.orderedMemberships()) {
@@ -194,7 +197,7 @@ export class CollectionBuilder {
       ...new Set([
         ...this.allPlacedIds(),
         ...Object.keys(this.doc.meta),
-        // Issues that reached "Updated" stay watched, also after a dismissal.
+        // Issues that reached "Notifications" stay watched, also after a dismissal.
         // Recording keeps every key of "updates" in "watched".
         ...(includeWatched ? this.doc.watched : []),
       ]),
@@ -510,7 +513,26 @@ export class CollectionBuilder {
       case 'inbox':
         return builtin('Inbox', 'inbox', this.inboxIds(), !assignedIncomplete, assignedIncomplete);
       case 'updated':
-        return this.updatesEnabled ? builtin('Updated', 'updated', this.updatedIds()) : undefined;
+        if (!this.updatesEnabled) {
+          return undefined;
+        }
+        {
+          // Notifications may miss events when a watched query fails or is cut.
+          const involved = this.cache.queries[INVOLVED_QUERY];
+          const involvedProblem = involved?.error
+            ? `Jira refused the involved issues JQL: ${involved.error}`
+            : involved && !involved.complete
+              ? 'Jira returned more involved issues than the load limit.'
+              : undefined;
+          const reason = [assignedIncomplete, involvedProblem].filter(Boolean).join(' ');
+          return builtin(
+            'Notifications',
+            'updated',
+            this.updatedIds(),
+            !reason,
+            reason || undefined
+          );
+        }
       case 'assigned':
         return builtin(
           'Assigned to me',

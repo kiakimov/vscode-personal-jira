@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -224,6 +224,12 @@
         "title": "Show Personal Data Location",
         "category": "Jira Personal",
         "icon": "$(folder-opened)"
+      },
+      {
+        "command": "jiraPersonal.setInvolvedJql",
+        "title": "Change Involved Issues JQL (Notifications)…",
+        "category": "Jira Personal",
+        "enablement": "jiraPersonal.signedIn"
       }
     ],
     "menus": {
@@ -260,6 +266,11 @@
         },
         {
           "command": "jiraPersonal.setAssignedJql",
+          "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
+          "group": "3_settings"
+        },
+        {
+          "command": "jiraPersonal.setInvolvedJql",
           "when": "view == jiraPersonal.navigation && jiraPersonal.signedIn",
           "group": "3_settings"
         },
@@ -445,11 +456,19 @@
           "scope": "machine",
           "description": "Maximum number of issues loaded per JQL query. Larger results are marked as incomplete."
         },
-        "jiraPersonal.updated.enabled": {
+        "jiraPersonal.notifications.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Show the Updated mailbox: watch your issues for changes in Jira, read their change history, mark changed issues and count unread changes on the activity bar. When off, no change history is requested and collected entries are kept for later."
+          "order": 10,
+          "description": "Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in. Off: no change detection, no history requests, no badge. Collected notifications are kept."
+        },
+        "jiraPersonal.notifications.showPopups": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "order": 11,
+          "markdownDescription": "Show a VS Code pop-up when a new notification arrives. Works only when `#jiraPersonal.notifications.enabled#` is on. Only the focused window shows it."
         }
       }
     }

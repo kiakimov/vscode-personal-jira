@@ -298,7 +298,7 @@ export function withUpdates(rows: IssueRow[]): IssueRow[] {
       issueId: '20007',
       unread: false,
       lastChangedAt: '2026-03-10T07:00:00.000Z',
-      changes: [{ id: 'ch-3', at: '2026-03-10T07:00:00.000Z', field: 'New in Assigned to me' }],
+      changes: [{ id: 'ch-3', at: '2026-03-10T07:00:00.000Z', field: 'New in Inbox' }],
     },
   };
   return rows.map((item) =>
@@ -313,14 +313,14 @@ export function listWithUpdatesPayload(
   return listPayload({ rows: withUpdates(todayRows()), ...overrides });
 }
 
-/** The automatically filled "Updated" collection, newest change first. */
+/** The automatically filled "Notifications" collection, newest change first. */
 export function updatedPayload(overrides: Partial<CollectionPayload> = {}): CollectionPayload {
   const rows = withUpdates(todayRows())
     .filter((item) => item.update)
     .map((item) => ({ ...item, sourceContainerId: undefined }));
   return listPayload({
     id: 'updated',
-    title: 'Updated',
+    title: 'Notifications',
     kind: 'updated',
     selectedLists: [],
     listFacets: [],

@@ -225,7 +225,7 @@
               <button
                 type="button"
                 class="tool"
-                title="Remove this issue from Updated. Jira is not changed."
+                title="Remove this issue from Notifications. Jira is not changed."
                 data-testid="detail-dismiss"
                 onclick={() => app.dismissUpdates([id])}
               >

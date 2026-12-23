@@ -19,6 +19,10 @@ export interface FakeIssue {
   project?: string;
   type?: string;
   updated?: string;
+  /** Account IDs of watchers. */
+  watchers?: string[];
+  /** Creation time. Default: 2026-11-01. */
+  created?: string;
   description?: unknown;
   comments?: Array<{ id: string; author: string; text: string }>;
   sprint?: string;
@@ -66,6 +70,9 @@ export class FakeJira {
       .map((clause) => clause.trim())
       .filter(Boolean);
     return clauses.every((clause) => {
+      if (/^\(reporter = currentUser\(\) OR watcher = currentUser\(\)\)$/i.test(clause)) {
+        return issue.reporter === this.me || (issue.watchers ?? []).includes(this.me);
+      }
       if (/^assignee = currentUser\(\)$/i.test(clause)) {
         return issue.assignee === this.me;
       }
@@ -112,7 +119,7 @@ export class FakeJira {
           name: `Project ${issue.project ?? issue.key.split('-')[0]}`,
         },
         updated: issue.updated ?? '2026-12-01T10:00:00.000+0000',
-        created: '2026-11-01T10:00:00.000+0000',
+        created: issue.created ?? '2026-11-01T10:00:00.000+0000',
         duedate: null,
         customfield_10020: issue.sprint ? [{ name: issue.sprint }] : null,
         description: issue.description ?? null,

@@ -1,5 +1,5 @@
 /**
- * The automatically filled "Updated" collection.
+ * The automatically filled "Notifications" collection.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -122,7 +122,7 @@ describe('detectChanges', () => {
       missing: ['2'],
     });
     expect(Object.keys(changes).sort()).toEqual(['2', '3']);
-    expect(changes['3'][0].field).toBe('New in Assigned to me');
+    expect(changes['3'][0].field).toBe('New in Inbox');
     expect(changes['2'][0].field).toBe('No longer accessible in Jira');
   });
 });
@@ -233,9 +233,7 @@ describe('Updated through refreshes', () => {
     expect(builder().row('102').update?.changes.map(describeChange)).toEqual([
       'Assignee: Me Example → User acc-colleague',
     ]);
-    expect(builder().row('103').update?.changes.map(describeChange)).toEqual([
-      'New in Assigned to me',
-    ]);
+    expect(builder().row('103').update?.changes.map(describeChange)).toEqual(['New in Inbox']);
     expect(
       builder()
         .collection('updated')!
@@ -518,7 +516,7 @@ describe('Updated review regressions', () => {
         fresh: [snapshot()],
         newlyAssigned: ['1'],
       })['1'].map((change) => change.field)
-    ).toEqual(['New in Assigned to me']);
+    ).toEqual(['New in Inbox']);
     // A history entry newer than the fresh snapshot waits for the next refresh.
     const ahead = new Map([
       [
@@ -596,5 +594,396 @@ describe('Updated review regressions', () => {
     );
     expect(hidden.collection('updated')).toBeUndefined();
     expect(builder().updatedIds()).toEqual([]);
+  });
+});
+
+describe('new issues in the Updated stream', () => {
+  it('reports an issue created since the last refresh as Created by its reporter', () => {
+    const changes = detectChanges({
+      previous: {},
+      fresh: [
+        snapshot({
+          id: '9',
+          key: 'A-9',
+          created: '2026-12-22T09:00:00.000+0000',
+          reporter: { accountId: 'acc-ada', displayName: 'Ada Example' },
+        }),
+        snapshot({ id: '8', key: 'A-8', created: '2026-11-01T09:00:00.000+0000' }),
+      ],
+      missing: [],
+      newlyAssigned: ['9', '8'],
+      newSince: '2026-12-22T08:00:00.000Z',
+      histories: new Map(),
+      now: '2026-12-22T10:00:00Z',
+    });
+    expect(changes['9']).toEqual([
+      { id: 'c:9', at: '2026-12-22T09:00:00.000Z', field: 'Created', author: 'Ada Example' },
+    ]);
+    expect(changes['8'].map((change) => change.field)).toEqual(['New in Inbox']);
+  });
+
+  it('streams a new Inbox issue with its later changes next to the updates, newest first', async () => {
+    let time = Date.parse('2026-12-20T12:00:00.000Z');
+    const clock = () => new Date(time);
+    const jira = new FakeJira([
+      {
+        id: '1',
+        key: 'ALPHA-1',
+        summary: 'Old',
+        assignee: 'acc-me',
+        priority: 'Medium',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const store = new ProfileStore(mkdtempSync(path.join(tmpdir(), 'jira-personal-stream-')), {
+      siteUrl: SITE,
+      accountId: jira.me,
+    });
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(new JiraClient(jira.transport, { now: clock }), store, {
+      maxIssues: () => 100,
+      now: clock,
+    });
+    await sync.refresh();
+
+    jira.change(
+      '1',
+      { priority: 'High' },
+      { field: 'priority', from: 'Medium', to: 'High' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    // Created and changed between two refreshes (R2).
+    jira.issues.set('2', {
+      id: '2',
+      key: 'ALPHA-2',
+      summary: 'Brand new',
+      assignee: 'acc-me',
+      priority: 'Low',
+      created: '2026-12-22T09:00:00.000+0000',
+      updated: '2026-12-22T09:00:00.000+0000',
+    });
+    jira.change(
+      '2',
+      { priority: 'High' },
+      { field: 'priority', from: 'Low', to: 'High' },
+      '2026-12-22T10:00:00.000+0000'
+    );
+    time = Date.parse('2026-12-22T12:00:00.000Z');
+    await sync.refresh();
+
+    const builder = new CollectionBuilder(store.personal.current, store.cache.current);
+    expect(builder.collection('updated')!.rows.map((row) => row.issue.key)).toEqual([
+      'ALPHA-2',
+      'ALPHA-1',
+    ]);
+    expect(builder.row('2').update?.changes.map(describeChange)).toEqual([
+      'Created',
+      'Priority: Low → High',
+    ]);
+    expect(builder.inboxIds()).toEqual(['1', '2']);
+  });
+});
+
+describe('Updated stream review regressions', () => {
+  async function open(jira: FakeJira) {
+    const store = new ProfileStore(
+      mkdtempSync(path.join(tmpdir(), 'jira-personal-stream-review-')),
+      {
+        siteUrl: SITE,
+        accountId: jira.me,
+      }
+    );
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(new JiraClient(jira.transport), store, { maxIssues: () => 100 });
+    return {
+      store,
+      sync,
+      builder: () => new CollectionBuilder(store.personal.current, store.cache.current),
+    };
+  }
+
+  it('R1: reports a reassigned issue that stays in a smart list', async () => {
+    const jira = new FakeJira([
+      {
+        id: '1',
+        key: 'ALPHA-1',
+        summary: 'Mine',
+        assignee: 'acc-me',
+        project: 'ALPHA',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const { store, sync, builder } = await open(jira);
+    await store.personal.update((doc) => {
+      createContainer(doc, { kind: 'smart', name: 'Team', parentId: null, jql: 'project = ALPHA' });
+    });
+    await sync.refresh();
+    jira.change(
+      '1',
+      { assignee: 'acc-colleague' },
+      { field: 'assignee', from: 'Me Example', to: 'User acc-colleague' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    await sync.refresh();
+    expect(builder().row('1').update?.changes.map(describeChange)).toEqual([
+      'Assignee: Me Example → User acc-colleague',
+    ]);
+  });
+
+  it('does not report old issues as new when the Inbox JQL changes', async () => {
+    const jira = new FakeJira([
+      {
+        id: '1',
+        key: 'ALPHA-1',
+        summary: 'Mine',
+        assignee: 'acc-me',
+        project: 'ALPHA',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+      {
+        id: '2',
+        key: 'BETA-2',
+        summary: 'Other',
+        assignee: 'acc-colleague',
+        project: 'BETA',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const { store, sync, builder } = await open(jira);
+    await sync.refresh();
+    await store.personal.update((doc) => {
+      doc.settings.inboxJql = 'project = BETA';
+    });
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual([]);
+    expect(builder().inboxIds()).toEqual(['2']);
+  });
+
+  it('R3: an older refresh does not replace the baseline of a newer one', async () => {
+    const jira = new FakeJira([
+      {
+        id: '1',
+        key: 'ALPHA-1',
+        summary: 'Mine',
+        assignee: 'acc-me',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const { store, sync } = await open(jira);
+    await sync.refresh();
+    const newer = '2999-01-01T00:00:00.000Z';
+    await store.cache.update((cache) => {
+      cache.lastSyncAt = newer;
+      cache.baseline = {
+        kept: {
+          id: 'kept',
+          key: 'K-1',
+          summary: '',
+          status: '',
+          statusCategory: 'new',
+          fetchedAt: newer,
+        },
+      };
+    });
+    await sync.refresh();
+    expect(Object.keys(store.cache.current.baseline ?? {})).toEqual(['kept']);
+  });
+});
+
+describe('Updated watches the Inbox', () => {
+  it('ignores issues that are only in smart lists or folders', async () => {
+    const jira = new FakeJira([
+      {
+        id: '1',
+        key: 'ALPHA-1',
+        summary: 'Mine',
+        assignee: 'acc-me',
+        project: 'ALPHA',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+      {
+        id: '2',
+        key: 'ALPHA-2',
+        summary: 'Team',
+        assignee: 'acc-colleague',
+        project: 'ALPHA',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+      {
+        id: '3',
+        key: 'BETA-3',
+        summary: 'Listed',
+        assignee: 'acc-colleague',
+        project: 'BETA',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const store = new ProfileStore(mkdtempSync(path.join(tmpdir(), 'jira-personal-scope-')), {
+      siteUrl: SITE,
+      accountId: jira.me,
+    });
+    await store.open();
+    stores.push(store);
+    await store.personal.update((doc) => {
+      createContainer(doc, { kind: 'smart', name: 'Team', parentId: null, jql: 'project = ALPHA' });
+      const list = createContainer(doc, { kind: 'list', name: 'Today', parentId: null });
+      doc.memberships.push({ containerId: list, issueId: '3', position: 0 });
+    });
+    const sync = new SyncService(new JiraClient(jira.transport), store, { maxIssues: () => 100 });
+    await sync.refresh();
+    for (const id of ['1', '2', '3']) {
+      jira.change(
+        id,
+        { status: 'Done' },
+        { field: 'status', from: 'To Do', to: 'Done' },
+        '2026-12-21T10:00:00.000+0000'
+      );
+    }
+    await sync.refresh();
+    expect(new CollectionBuilder(store.personal.current, store.cache.current).updatedIds()).toEqual(
+      ['1']
+    );
+  });
+});
+
+describe('involved issues in Notifications', () => {
+  async function setup(issues: FakeIssue[]) {
+    let time = Date.parse('2026-12-20T12:00:00.000Z');
+    const clock = () => new Date(time);
+    const jira = new FakeJira(issues);
+    const store = new ProfileStore(mkdtempSync(path.join(tmpdir(), 'jira-personal-involved-')), {
+      siteUrl: SITE,
+      accountId: jira.me,
+    });
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(new JiraClient(jira.transport, { now: clock }), store, {
+      maxIssues: () => 100,
+      now: clock,
+    });
+    return {
+      jira,
+      store,
+      sync,
+      later: (iso: string) => {
+        time = Date.parse(iso);
+      },
+      builder: () => new CollectionBuilder(store.personal.current, store.cache.current),
+    };
+  }
+  const issue = (id: string, extra: Partial<FakeIssue>): FakeIssue => ({
+    id,
+    key: `ALPHA-${id}`,
+    summary: 's',
+    assignee: 'acc-colleague',
+    updated: '2026-12-19T10:00:00.000+0000',
+    ...extra,
+  });
+
+  it('reports changes of reported issues, new watching and closing', async () => {
+    const { jira, sync, later, builder } = await setup([
+      issue('1', { reporter: 'acc-me' }),
+      issue('2', { reporter: 'acc-colleague' }),
+    ]);
+    await sync.refresh();
+    jira.change(
+      '1',
+      { status: 'Done', statusCategory: 'done' },
+      { field: 'status', from: 'To Do', to: 'Done' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    jira.issues.get('2')!.watchers = ['acc-me'];
+    later('2026-12-22T12:00:00.000Z');
+    await sync.refresh();
+
+    // Issue 1 left the involved query (closed) and its closing is reported.
+    expect(builder().row('1').update?.changes.map(describeChange)).toEqual([
+      'Status: To Do → Done',
+    ]);
+    // Issue 2 did not change in Jira: the event gets the detection time (R4).
+    expect(builder().row('2').update?.changes).toEqual([
+      {
+        id: 'n:involved:2:2026-12-22T12:00:00.000Z',
+        at: '2026-12-22T12:00:00.000Z',
+        field: 'Now involved',
+      },
+    ]);
+    expect(builder().inboxIds()).toEqual([]);
+  });
+
+  it('R1: an emptied involved JQL stops watching its issues', async () => {
+    const { jira, store, sync, later, builder } = await setup([issue('1', { reporter: 'acc-me' })]);
+    await sync.refresh();
+    await store.personal.update((doc) => {
+      doc.settings.involvedJql = '';
+    });
+    later('2026-12-21T12:00:00.000Z');
+    await sync.refresh();
+    expect(store.cache.current.queries.involved).toBeUndefined();
+    jira.change(
+      '1',
+      { priority: 'High' },
+      { field: 'priority', from: 'Medium', to: 'High' },
+      '2026-12-22T10:00:00.000+0000'
+    );
+    later('2026-12-22T12:00:00.000Z');
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual([]);
+    expect(
+      jira.requests.filter((request) => request.path === '/rest/api/3/issue/bulkfetch')
+    ).toHaveLength(0);
+  });
+
+  it('R3: a watched issue that gets assigned to me is new in the Inbox', async () => {
+    const { jira, sync, later, builder } = await setup([issue('1', { watchers: ['acc-me'] })]);
+    await sync.refresh();
+    jira.change(
+      '1',
+      { assignee: 'acc-me' },
+      { field: 'assignee', from: 'User acc-colleague', to: 'Me Example' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    later('2026-12-21T12:00:00.000Z');
+    await sync.refresh();
+    expect(builder().row('1').update?.changes.map(describeChange)).toEqual([
+      'New in Inbox',
+      'Assignee: User acc-colleague → Me Example',
+    ]);
+  });
+
+  it('R5: a refused involved JQL marks Notifications as incomplete', async () => {
+    const { store, sync, builder } = await setup([issue('1', {})]);
+    await store.personal.update((doc) => {
+      doc.settings.involvedJql = 'nonsense ~~';
+    });
+    await sync.refresh();
+    const notifications = builder().collection('updated')!;
+    expect(notifications.complete).toBe(false);
+    expect(notifications.incompleteReason).toMatch(/involved issues JQL/);
+    expect(builder().inboxIds()).toEqual([]);
+  });
+
+  it('R8: after an incomplete previous result only newly created issues are new', async () => {
+    const { jira, store, sync, later, builder } = await setup([
+      issue('1', { assignee: 'acc-me' }),
+      issue('2', { assignee: 'acc-me' }),
+    ]);
+    await sync.refresh();
+    await store.cache.update((cache) => {
+      cache.queries.assigned = { ...cache.queries.assigned, ids: ['1'], complete: false };
+    });
+    jira.issues.set(
+      '3',
+      issue('3', {
+        assignee: 'acc-me',
+        created: '2026-12-21T09:00:00.000+0000',
+        updated: '2026-12-21T09:00:00.000+0000',
+      })
+    );
+    later('2026-12-21T12:00:00.000Z');
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual(['3']);
   });
 });

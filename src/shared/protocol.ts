@@ -80,7 +80,7 @@ export type WebviewToHost =
    * no folder or list creates a new top-level list.
    */
   | { type: 'addToListByName'; issueIds: string[]; name: string }
-  /** Remove issues from the "Updated" collection. Jira is not changed. */
+  /** Remove issues from the "Notifications" collection. Jira is not changed. */
   | {
       type: 'dismissUpdates';
       issueIds: string[];

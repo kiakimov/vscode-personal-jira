@@ -1,5 +1,5 @@
 /**
- * Text of issue changes for the "Updated" collection.
+ * Text of issue changes for the "Notifications" collection.
  */
 import type { IssueChange, IssueUpdate } from './types';
 
@@ -10,7 +10,7 @@ function fieldLabel(field: string): string {
 
 /**
  * One line for a change, for example "Status: To Do → In Progress".
- * Events without values, such as "New in Assigned to me", stay as they are.
+ * Events without values, such as "New in Inbox", stay as they are.
  */
 export function describeChange(change: IssueChange): string {
   const label = fieldLabel(change.field);

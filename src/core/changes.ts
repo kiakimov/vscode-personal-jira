@@ -23,8 +23,17 @@ export interface ChangeInput {
   fresh: IssueSnapshot[];
   /** Issues that Jira confirmed as missing or not accessible. */
   missing: string[];
-  /** Issues that appeared in "Assigned to me" since the last refresh. */
+  /** Issues that appeared in "Assigned to me" (the Inbox query) since the last refresh. */
   newlyAssigned: string[];
+  /**
+   * Time of the previous "Assigned to me" result. A new issue created after it
+   * is reported as created; an older one as new in the Inbox.
+   */
+  newSince?: string;
+  /** Issues that appeared in the "involved" query (reporter, watcher) since the last refresh. */
+  newlyInvolved?: string[];
+  /** Time of the previous "involved" result. */
+  involvedSince?: string;
   /** Complete change histories by issue ID, if they were loaded. */
   histories: Map<string, ChangeHistory[]>;
   /** Account ID of the signed-in user. */
@@ -115,6 +124,39 @@ function historyChanges(entries: ChangeHistory[], myAccountId?: string): IssueCh
 }
 
 /**
+ * Event for an issue that appeared in the Inbox: "Created" with its reporter
+ * when it was created since the previous refresh, otherwise "New in Inbox"
+ * (for example an older issue that was assigned to you).
+ */
+function newIssueEvent(
+  issue: IssueSnapshot,
+  at: string,
+  input: ChangeInput,
+  since: string | undefined,
+  label: string
+): IssueChange {
+  const created = timeOf(issue.created);
+  if (!Number.isNaN(created) && created > timeOf(since)) {
+    const createdAt = toUtc(issue.created!);
+    return {
+      id: `c:${issue.id}`,
+      at: createdAt,
+      field: 'Created',
+      ...(issue.reporter ? { author: issue.reporter.displayName } : {}),
+      ...(input.myAccountId && issue.reporter?.accountId === input.myAccountId
+        ? { byMe: true }
+        : {}),
+    };
+  }
+  // The issue entered the query now unless Jira changed it after the previous
+  // result (for example the assignment itself). An older update time would sort
+  // the event far down and could repeat the ID of an earlier entry.
+  const eventAt = timeOf(issue.updated) > timeOf(since) ? at : toUtc(input.now);
+  const kind = label === 'Now involved' ? 'involved' : 'inbox';
+  return { id: `n:${kind}:${issue.id}:${eventAt}`, at: eventAt, field: label };
+}
+
+/**
  * Detects changes per issue. Issues without a previous snapshot are not
  * compared, except new issues in "Assigned to me".
  */
@@ -125,15 +167,39 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
       result[issueId] = [...(result[issueId] ?? []), ...changes];
     }
   };
-  const newlyAssigned = new Set(input.newlyAssigned);
+  // New issues: in the Inbox query, or else in the "involved" query.
+  const newIssues = new Map<string, { since?: string; label: string }>();
+  for (const id of input.newlyInvolved ?? []) {
+    newIssues.set(id, { since: input.involvedSince, label: 'Now involved' });
+  }
+  for (const id of input.newlyAssigned) {
+    newIssues.set(id, { since: input.newSince, label: 'New in Inbox' });
+  }
   const now = toUtc(input.now);
 
   for (const issue of input.fresh) {
     const before = input.previous[issue.id];
     const at = toUtc(issue.updated ?? input.now);
 
-    if (newlyAssigned.has(issue.id)) {
-      add(issue.id, [{ id: `n:${issue.id}:${at}`, at, field: 'New in Assigned to me' }]);
+    const fresh = newIssues.get(issue.id);
+    if (fresh) {
+      const event = newIssueEvent(issue, at, input, fresh.since, fresh.label);
+      add(issue.id, [event]);
+      if (!before) {
+        // Changes between the creation (or the previous refresh) and this snapshot.
+        const since = event.field === 'Created' ? issue.created : fresh.since;
+        const history = input.histories.get(issue.id);
+        if (history && since) {
+          add(
+            issue.id,
+            historyChanges(
+              historyBetween(history, { ...issue, updated: since }, issue),
+              input.myAccountId
+            )
+          );
+        }
+        continue;
+      }
     }
     if (!before) {
       continue;

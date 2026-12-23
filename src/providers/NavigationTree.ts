@@ -32,7 +32,7 @@ const TREE_MIME = 'application/vnd.code.tree.jirapersonal.navigation';
 /** Built-in collections and their icons. */
 const BUILTINS: Array<{ id: BuiltinCollectionId; label: string; icon: string }> = [
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
-  { id: 'updated', label: 'Updated', icon: 'bell-dot' },
+  { id: 'updated', label: 'Notifications', icon: 'bell-dot' },
   { id: 'assigned', label: 'Assigned to me', icon: 'account' },
   { id: 'all', label: 'All my lists', icon: 'list-flat' },
   { id: 'favorites', label: 'Favorites', icon: 'star-full' },

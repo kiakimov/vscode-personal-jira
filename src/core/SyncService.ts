@@ -14,7 +14,7 @@ import type { IssueSnapshot, SyncInfo } from '../shared/types';
 import { markUnavailable, mergeIssues, type CacheDoc, type CachedQuery } from '../store/cache';
 import type { ProfileStore } from '../store/ProfileStore';
 import { detectChanges, timeOf } from './changes';
-import { ASSIGNED_QUERY, CollectionBuilder, smartQueryId } from './collections';
+import { ASSIGNED_QUERY, CollectionBuilder, INVOLVED_QUERY, smartQueryId } from './collections';
 import { deliverChangeBatch } from './personal';
 
 /** Issues whose change history is read per refresh. Others use snapshot differences. */
@@ -42,7 +42,7 @@ export interface SyncOptions {
   maxIssues: () => number;
   /** Current time. */
   now?: () => Date;
-  /** Whether the "Updated" flow is on. Off: no change detection and no history requests. */
+  /** Whether the "Notifications" flow is on. Off: no change detection and no history requests. */
   updatesEnabled?: () => boolean;
 }
 
@@ -210,16 +210,13 @@ export class SyncService {
         fetchedAt,
       };
 
-      for (const container of doc.containers) {
-        if (container.kind !== 'smart' || !container.jql) {
-          continue;
-        }
-        this.setStatus({ progress: `Loading smart list "${container.name}"` });
+      // A query whose JQL Jira refuses is recorded with its error; the refresh goes on.
+      const loadQuery = async (queryId: string, jql: string) => {
         try {
-          const result = await this.client.search(container.jql, maxIssues);
+          const result = await this.client.search(jql, maxIssues);
           issues.push(...result.issues);
-          queries[smartQueryId(container.id)] = {
-            jql: container.jql,
+          queries[queryId] = {
+            jql,
             ids: result.issues.map((issue) => issue.id),
             complete: result.complete,
             fetchedAt,
@@ -228,24 +225,62 @@ export class SyncService {
           if (!(error instanceof JiraError) || error.kind !== 'badRequest') {
             throw error;
           }
-          queries[smartQueryId(container.id)] = {
-            jql: container.jql,
-            ids: [],
-            complete: false,
-            fetchedAt,
-            error: error.message,
-          };
+          queries[queryId] = { jql, ids: [], complete: false, fetchedAt, error: error.message };
         }
+      };
+
+      // Issues you are involved in (reporter, watcher) also feed Notifications.
+      const watching = this.options.updatesEnabled?.() ?? true;
+      const involvedActive = watching && Boolean(doc.settings.involvedJql);
+      if (involvedActive) {
+        this.setStatus({ progress: 'Loading issues you are involved in' });
+        await loadQuery(INVOLVED_QUERY, doc.settings.involvedJql);
+      }
+
+      for (const container of doc.containers) {
+        if (container.kind !== 'smart' || !container.jql) {
+          continue;
+        }
+        this.setStatus({ progress: `Loading smart list "${container.name}"` });
+        await loadQuery(smartQueryId(container.id), container.jql);
       }
 
       const loaded = new Set(issues.map((issue) => issue.id));
       const before = this.store.cache.current;
-      const watching = this.options.updatesEnabled?.() ?? true;
       // Issues that left "Assigned to me" are read once more, so the reason
-      // (closed, reassigned) shows in "Updated".
+      // (closed, reassigned) shows in "Notifications". An issue that left the query
+      // but is still in a smart list counts too; it is just not read twice.
+      const assignedNow = new Set(queries[ASSIGNED_QUERY]?.ids ?? []);
+      const involvedNow = new Set(queries[INVOLVED_QUERY]?.ids ?? []);
       const leftAssigned = watching
-        ? (before.queries[ASSIGNED_QUERY]?.ids ?? []).filter((id) => !loaded.has(id))
+        ? [
+            ...(before.queries[ASSIGNED_QUERY]?.ids ?? []).filter((id) => !assignedNow.has(id)),
+            // Only while the involved query runs: switching it off is not news.
+            ...(involvedActive ? (before.queries[INVOLVED_QUERY]?.ids ?? []) : []).filter(
+              (id) => !involvedNow.has(id) && !assignedNow.has(id)
+            ),
+          ]
         : [];
+      const createdById = new Map(issues.map((issue) => [issue.id, issue.created]));
+      // A changed JQL is not news: issues that only match the new query are not
+      // reported as new. After an incomplete previous result, only issues
+      // created since then are surely new.
+      const newIn = (queryId: string, jql: string, now: Set<string>) => {
+        const previous = before.queries[queryId];
+        if (!watching || !previous || previous.jql !== jql || previous.error) {
+          return [];
+        }
+        const known = new Set(previous.ids);
+        return [...now].filter(
+          (id) =>
+            !known.has(id) &&
+            (previous.complete || timeOf(createdById.get(id)) > timeOf(previous.fetchedAt))
+        );
+      };
+      const newlyAssigned = newIn(ASSIGNED_QUERY, doc.settings.inboxJql, assignedNow);
+      const newlyInvolved = newIn(INVOLVED_QUERY, doc.settings.involvedJql, involvedNow).filter(
+        (id) => !assignedNow.has(id)
+      );
       const tracked = [
         ...new Set([...new CollectionBuilder(doc, before).trackedIds(watching), ...leftAssigned]),
       ].filter((id) => !loaded.has(id));
@@ -259,8 +294,22 @@ export class SyncService {
 
       // One snapshot per issue: an issue can be in several queries.
       const unique = [...new Map(issues.map((issue) => [issue.id, issue])).values()];
+      // "Notifications" watches the Inbox: issues assigned to you, issues that just
+      // left that query, and issues that were in "Notifications" before. Issues that
+      // are only in folders or smart lists do not fill it.
+      const watchedScope = new Set([
+        ...assignedNow,
+        ...involvedNow,
+        ...leftAssigned,
+        ...doc.watched,
+      ]);
+      const inScope = (id: string) => watchedScope.has(id);
       const histories = watching
-        ? await this.loadHistories(unique, before.baseline)
+        ? await this.loadHistories(
+            unique.filter((issue) => inScope(issue.id)),
+            before.baseline,
+            new Set([...newlyAssigned, ...newlyInvolved])
+          )
         : new Map<string, ChangeHistory[]>();
 
       await this.store.cache.update((cache) => {
@@ -274,14 +323,17 @@ export class SyncService {
         );
         const baseline = cache.baseline;
         if (watching && baseline) {
-          const previousAssigned = new Set(cache.queries[ASSIGNED_QUERY]?.ids ?? []);
+          // Each query is checked against its own previous result.
+          const assignedOnDisk = new Set(cache.queries[ASSIGNED_QUERY]?.ids ?? []);
+          const involvedOnDisk = new Set(cache.queries[INVOLVED_QUERY]?.ids ?? []);
           const detected = detectChanges({
             previous: baseline,
-            fresh: comparable,
-            missing: confirmedMissing,
-            newlyAssigned: (queries[ASSIGNED_QUERY]?.ids ?? []).filter(
-              (id) => !previousAssigned.has(id)
-            ),
+            fresh: comparable.filter((issue) => inScope(issue.id)),
+            missing: confirmedMissing.filter(inScope),
+            newSince: cache.queries[ASSIGNED_QUERY]?.fetchedAt,
+            involvedSince: cache.queries[INVOLVED_QUERY]?.fetchedAt,
+            newlyAssigned: newlyAssigned.filter((id) => !assignedOnDisk.has(id)),
+            newlyInvolved: newlyInvolved.filter((id) => !involvedOnDisk.has(id)),
             histories,
             myAccountId: this.store.identity.accountId,
             now: fetchedAt,
@@ -308,7 +360,10 @@ export class SyncService {
         for (const id of confirmedMissing) {
           next[id] = cache.issues[id];
         }
-        cache.baseline = next;
+        // A refresh that finished after this one already stored a newer baseline.
+        if (!cache.lastSyncAt || cache.lastSyncAt <= fetchedAt) {
+          cache.baseline = next;
+        }
 
         const smartIds = new Set(
           doc.containers
@@ -318,6 +373,10 @@ export class SyncService {
         for (const [id, query] of Object.entries(cache.queries)) {
           // A result newer than this refresh may belong to a smart list created meanwhile.
           if (id.startsWith('smart:') && !smartIds.has(id) && query.fetchedAt <= fetchedAt) {
+            delete cache.queries[id];
+          }
+          // The involved query was switched off: its old result must not count later.
+          if (id === INVOLVED_QUERY && !queries[INVOLVED_QUERY] && query.fetchedAt <= fetchedAt) {
             delete cache.queries[id];
           }
         }
@@ -336,7 +395,7 @@ export class SyncService {
       await this.deliverPending().catch(() =>
         // The changes stay pending in the cache and the next refresh stores them.
         this.setStatus({
-          error: 'Could not save the changes for "Updated". The next refresh retries.',
+          error: 'Could not save the changes for "Notifications". The next refresh retries.',
         })
       );
       this.setStatus({ loading: false, progress: undefined });
@@ -367,13 +426,16 @@ export class SyncService {
    */
   private async loadHistories(
     issues: IssueSnapshot[],
-    baseline: Record<string, IssueSnapshot> | undefined
+    baseline: Record<string, IssueSnapshot> | undefined,
+    newlyAssigned: Set<string>
   ): Promise<Map<string, ChangeHistory[]>> {
+    // Changed issues, and new Inbox issues that changed after their creation.
     const changed = baseline
       ? issues
-          .filter(
-            (issue) =>
-              baseline[issue.id] && timeOf(baseline[issue.id].updated) !== timeOf(issue.updated)
+          .filter((issue) =>
+            baseline[issue.id]
+              ? timeOf(baseline[issue.id].updated) !== timeOf(issue.updated)
+              : newlyAssigned.has(issue.id) && timeOf(issue.created) !== timeOf(issue.updated)
           )
           .map((issue) => issue.id)
       : [];

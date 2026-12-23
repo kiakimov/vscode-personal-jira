@@ -87,7 +87,7 @@ export class JiraPersonal implements vscode.Disposable {
     return this.storeValue ? path.basename(this.storeValue.directory) : undefined;
   }
 
-  /** Whether the "Updated" flow is on (setting jiraPersonal.updated.enabled). */
+  /** Whether Notifications are on (setting jiraPersonal.notifications.enabled). */
   get updatesEnabled(): boolean {
     return this.settings().updatesEnabled ?? true;
   }

@@ -208,6 +208,23 @@ describe('JiraPanel', () => {
   });
 });
 
+describe('JiraPanel selection on a new page', () => {
+  it('selects the issue after the new page is ready', async () => {
+    const panelState = installPanelMock();
+    const { app } = await startApp();
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    const receive = (message: WebviewToHost) =>
+      (panel as unknown as { receive: (m: WebviewToHost) => Promise<void> }).receive(message);
+    panel.show('inbox', '101');
+    expect(panelState.posted.some((message) => message.type === 'selectIssue')).toBe(false);
+    await receive({ type: 'ready' });
+    expect(panelState.posted.filter((message) => message.type === 'selectIssue')).toEqual([
+      { type: 'selectIssue', issueId: '101' },
+    ]);
+  });
+});
+
 describe('JiraPanel and read state of updates', () => {
   it('reads an update when its details open and restores unread on request', async () => {
     installPanelMock();

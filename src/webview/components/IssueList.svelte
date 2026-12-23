@@ -37,7 +37,7 @@
   const showHandles = $derived(Boolean(app.payload?.manualOrder));
   const blocked = $derived(app.reorderBlockedReason);
   const canReorder = $derived(blocked === null);
-  /** Column that shows the list chips and, in Updated, the change line. */
+  /** Column that shows the list chips and, in Notifications, the change line. */
   const lineColumn = $derived(
     view.columns.includes('summary')
       ? 'summary'
@@ -225,7 +225,7 @@
     }
   }
 
-  /** Dismisses rows of the Updated collection and keeps keyboard focus in the list. */
+  /** Dismisses rows of the Notifications collection and keeps keyboard focus in the list. */
   function dismissAndFocusNext(ids: string[]) {
     const removed = new Set(ids);
     const visible = app.visibleIds;
@@ -432,8 +432,8 @@
   <button
     type="button"
     class="dismiss"
-    aria-label="Dismiss from Updated"
-    title="Dismiss from Updated (Delete). Jira is not changed."
+    aria-label="Dismiss from Notifications"
+    title="Dismiss from Notifications (Delete). Jira is not changed."
     data-testid="dismiss-update-{row.issue.key}"
     onclick={(event) => {
       event.stopPropagation();
@@ -477,7 +477,7 @@
       <span>No issues match the filters.</span>
       <button type="button" class="tool" onclick={() => app.setFilters({})}>Reset filters</button>
     {:else if app.isUpdated}
-      <span>No changes. Issues that change in Jira appear here until you dismiss them.</span>
+      <span>No notifications. Changes and new issues appear here until you dismiss them.</span>
     {:else}
       <span>No issues.</span>
     {/if}

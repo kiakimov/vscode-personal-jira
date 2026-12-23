@@ -237,7 +237,7 @@ export function defaultViewState(): ViewState {
 /** Built-in collection IDs. Personal containers use `container:<id>`. */
 export type BuiltinCollectionId = 'inbox' | 'updated' | 'assigned' | 'all' | 'favorites' | 'search';
 
-/** One change of a Jira issue, as shown in the "Updated" collection. */
+/** One change of a Jira issue, as shown in the "Notifications" collection. */
 export interface IssueChange {
   /** Stable ID used to merge the same change seen by two refreshes. */
   id: string;
@@ -247,7 +247,7 @@ export interface IssueChange {
   author?: string;
   /** True when the signed-in user made the change. */
   byMe?: boolean;
-  /** Changed field name, for example "status", or a short event such as "New in Assigned to me". */
+  /** Changed field name, for example "status", or a short event such as "New in Inbox". */
   field: string;
   /** Old value as text, shortened. */
   from?: string;
@@ -262,7 +262,7 @@ export interface IssueChange {
 export interface IssueUpdate {
   /** Jira issue ID. */
   issueId: string;
-  /** Time of the newest change (ISO 8601). Sorts the "Updated" collection. */
+  /** Time of the newest change (ISO 8601). Sorts the "Notifications" collection. */
   lastChangedAt: string;
   /** Changes, oldest first. The list is capped. */
   changes: IssueChange[];

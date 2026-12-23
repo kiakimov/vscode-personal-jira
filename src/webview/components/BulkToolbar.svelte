@@ -92,7 +92,7 @@
       <button
         type="button"
         class="tool"
-        title="Remove the selected issues from Updated. Jira is not changed."
+        title="Remove the selected issues from Notifications. Jira is not changed."
         data-testid="bulk-dismiss"
         onclick={() => app.dismissUpdates(ids)}
       >

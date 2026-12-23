@@ -1,5 +1,5 @@
 /**
- * "Updated" collection and change markers.
+ * "Notifications" collection and change markers.
  */
 import { test, expect } from '@playwright/test';
 import { localDay } from '../src/shared/filters';
@@ -20,7 +20,7 @@ test('changed rows show a change marker in table, compact and board', async ({ p
   );
   await expect(marker).toHaveAttribute('aria-label', /^Unread change: /);
   await expect(page.getByTestId('row-ALPHA-1').getByTestId('changed-ALPHA-1')).toHaveCount(0);
-  // Outside "Updated" the change line and the dismiss button are not shown.
+  // Outside "Notifications" the change line and the dismiss button are not shown.
   await expect(page.getByTestId('what-changed-ALPHA-2')).toHaveCount(0);
   await expect(page.getByTestId('dismiss-update-ALPHA-2')).toHaveCount(0);
 
@@ -46,9 +46,7 @@ test('Updated shows what changed, with "you" for my own changes', async ({ page 
     expect.stringMatching(/^Priority: Medium → High · Grace Sample · /),
   ]);
 
-  await expect(page.getByTestId('what-changed-BETA-7')).toContainText(
-    /^New in Assigned to me · .+/
-  );
+  await expect(page.getByTestId('what-changed-BETA-7')).toContainText(/^New in Inbox · .+/);
   await expect(page.getByTestId('drag-handle-ALPHA-2')).toHaveCount(0);
 
   await page.getByTestId('view-compact').click();
@@ -81,7 +79,7 @@ test('bulk Dismiss sends both selected issues', async ({ page }) => {
     seen: { '10002': 'ch-2', '20007': 'ch-3' },
   });
   await expect(page.getByTestId('list-empty')).toHaveText(
-    'No changes. Issues that change in Jira appear here until you dismiss them.'
+    'No notifications. Changes and new issues appear here until you dismiss them.'
   );
 });
 
@@ -141,7 +139,7 @@ test('detail pane lists changes newest first and can dismiss them', async ({ pag
 test('empty Updated collection explains itself', async ({ page }) => {
   await openJira(page, updatedPayload({ rows: [] }));
   await expect(page.getByTestId('list-empty')).toHaveText(
-    'No changes. Issues that change in Jira appear here until you dismiss them.'
+    'No notifications. Changes and new issues appear here until you dismiss them.'
   );
 });
 
@@ -156,7 +154,7 @@ test('unread and read changes differ by text, not only by color', async ({ page 
   const read = page.getByTestId('changed-BETA-7');
   await expect(read).toHaveAttribute('data-state', 'read');
   await expect(read).toHaveText('Changed');
-  await expect(read).toHaveAttribute('aria-label', /^Read change: New in Assigned to me · /);
+  await expect(read).toHaveAttribute('aria-label', /^Read change: New in Inbox · /);
   const readSummary = page.getByTestId('row-BETA-7').locator('.cell-text').first();
   expect(await readSummary.evaluate((el) => getComputedStyle(el).fontWeight)).toBe('400');
 });
@@ -368,7 +366,7 @@ test('table without Key and Summary puts marker, chips and change line in the fi
   const first = page.getByTestId('row-BETA-7').locator('td').first();
   await expect(first).toContainText('In Review');
   await expect(first.getByTestId('changed-BETA-7')).toBeVisible();
-  await expect(first.getByTestId('what-changed-BETA-7')).toContainText('New in Assigned to me');
+  await expect(first.getByTestId('what-changed-BETA-7')).toContainText('New in Inbox');
   await expect(first.getByTestId(`list-chip-${LIST_TODAY}`)).toBeVisible();
 });
 

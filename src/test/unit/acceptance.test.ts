@@ -206,7 +206,11 @@ describe('acceptance scenario', () => {
     const jira = new FakeJira(structuredClone(ISSUES));
     const { sync } = await openWindow(storageRoot, jira);
     const searches = () =>
-      jira.requests.filter((request) => request.path === '/rest/api/3/search/jql').length;
+      jira.requests.filter(
+        (request) =>
+          request.path === '/rest/api/3/search/jql' &&
+          String((request.body as { jql: string }).jql).startsWith('assignee')
+      ).length;
     const first = sync.refresh();
     const second = sync.refresh();
     const third = sync.refresh();
