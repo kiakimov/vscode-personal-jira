@@ -251,3 +251,50 @@ test('keeps selection for the same collection and resets it for another', async 
   await expect(page.getByTestId('collection-title')).toHaveText('Other');
   await expect(page.getByTestId('selection-hint')).toBeVisible();
 });
+
+test('important priorities and issue types are colored; odd lines are darker', async ({ page }) => {
+  await openJira(page, listPayload());
+  // ALPHA-1: Medium, P0, Task. The Low issue BETA-8 keeps the text color.
+  await expect(page.getByTestId('jira-priority-ALPHA-1')).toHaveClass(/tone-medium/);
+  await expect(page.getByTestId('jira-priority-BETA-8')).not.toHaveClass(/tone-/);
+  await expect(page.getByTestId('personal-ALPHA-1')).toHaveClass(/tone-critical/);
+  await expect(page.getByTestId('personal-BETA-8')).not.toHaveClass(/tone-/);
+
+  const rows = page.locator('tbody tr');
+  const background = (index: number) =>
+    rows.nth(index).evaluate((row) => getComputedStyle(row).backgroundColor);
+  expect(await background(0)).not.toBe(await background(1));
+  expect(await background(0)).toBe(await background(2));
+  expect(
+    await page
+      .getByTestId('jira-priority-ALPHA-1')
+      .locator('xpath=ancestor::td')
+      .evaluate((cell) => getComputedStyle(cell).paddingBottom)
+  ).toBe('3px');
+});
+
+test('R2, R8: tone colors in a row, plain on the selection, P3 and Task', async ({ page }) => {
+  const payload = listPayload();
+  payload.view = {
+    ...payload.view,
+    columns: [...payload.view.columns.filter((column) => column !== 'type'), 'type'],
+  };
+  payload.rows = payload.rows.map((row) =>
+    row.issue.key === 'BETA-8' ? { ...row, meta: { ...row.meta, personalPriority: 'P3' } } : row
+  );
+  await openJira(page, payload);
+  const color = (testId: string) =>
+    page.getByTestId(testId).evaluate((element) => getComputedStyle(element).color);
+  const rowColor = (key: string) =>
+    page.getByTestId(`row-${key}`).evaluate((element) => getComputedStyle(element).color);
+
+  await expect(page.getByTestId('type-ALPHA-1')).toHaveClass(/tone-task/);
+  await expect(page.getByTestId('personal-BETA-8')).toHaveText('P3');
+  await expect(page.getByTestId('personal-BETA-8')).not.toHaveClass(/tone-/);
+  // A colored value differs from the row text; on a selected row it takes the selection color.
+  expect(await color('jira-priority-ALPHA-1')).not.toBe(await rowColor('ALPHA-1'));
+  expect(await color('type-ALPHA-1')).not.toBe(await rowColor('ALPHA-1'));
+  await page.getByTestId('row-ALPHA-1').click();
+  expect(await color('jira-priority-ALPHA-1')).toBe(await rowColor('ALPHA-1'));
+  expect(await color('type-ALPHA-1')).toBe(await rowColor('ALPHA-1'));
+});

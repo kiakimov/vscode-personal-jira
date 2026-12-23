@@ -8,6 +8,8 @@ import { containerCollectionId } from '../../core/collections';
 import {
   addIssues,
   createContainer,
+  dismissUpdates,
+  markUpdatesRead,
   deleteContainer,
   membershipsOf,
   recordUpdates,
@@ -15,7 +17,12 @@ import {
 import type { AuthService } from '../../jira/AuthService';
 import { JiraClient } from '../../jira/JiraClient';
 import { JiraPanel } from '../../providers/JiraPanel';
-import { NavigationTree, type NavNode } from '../../providers/NavigationTree';
+import {
+  NavigationTree,
+  NOTIFICATIONS_URI,
+  NotificationsDecoration,
+  type NavNode,
+} from '../../providers/NavigationTree';
 import type { HostToWebview, WebviewToHost } from '../../shared/protocol';
 import { FakeJira } from '../fakes/fakeJira';
 
@@ -342,5 +349,36 @@ describe('NavigationTree', () => {
       '101',
     ]);
     expect(membershipsOf(app.store!.personal.current, today)).toEqual([]);
+  });
+
+  it('emphasizes Notifications while it has entries', async () => {
+    const { app } = await startApp();
+    apps.push(app);
+    const tree = new NavigationTree(app);
+    const decoration = new NotificationsDecoration(app);
+    const node: NavNode = { type: 'builtin', id: 'updated' };
+    const icon = () => (tree.getTreeItem(node).iconPath as vscode.ThemeIcon).id;
+    expect(tree.getTreeItem(node).resourceUri).toBe(NOTIFICATIONS_URI);
+    expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeUndefined();
+    expect(icon()).toBe('bell');
+
+    await app.mutate(undefined, (doc) =>
+      recordUpdates(doc, {
+        '101': [
+          { id: 'h:1:0', at: '2026-12-21T10:00:00.000Z', field: 'status', from: 'A', to: 'B' },
+        ],
+      })
+    );
+    expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)?.color).toEqual(
+      new vscode.ThemeColor('list.highlightForeground')
+    );
+    expect(icon()).toBe('bell-dot');
+    // Read entries keep it emphasized until they are dismissed.
+    await app.mutate(undefined, (doc) => markUpdatesRead(doc, ['101'], true));
+    expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeDefined();
+    await app.mutate(undefined, (doc) => dismissUpdates(doc, ['101']));
+    expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeUndefined();
+    expect(icon()).toBe('bell');
+    decoration.dispose();
   });
 });

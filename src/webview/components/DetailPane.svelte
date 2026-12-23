@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import { PERSONAL_PRIORITIES, type PersonalPriority } from '../../shared/types';
   import { app } from '../lib/app.svelte';
+  import { issueTypeTone, jiraPriorityTone, toneClass } from '../lib/tones';
   import { describeAuthor, describeChange } from '../../shared/updates';
   import {
     formatChangeTime,
@@ -185,13 +186,15 @@
             <dt>Status</dt>
             <dd>{issue.status}</dd>
             <dt title={JIRA_PRIORITY_HINT}>Jira priority</dt>
-            <dd title={JIRA_PRIORITY_HINT}>{issue.priority ?? '—'}</dd>
+            <dd class={toneClass(jiraPriorityTone(issue.priority))} title={JIRA_PRIORITY_HINT}>
+              {issue.priority ?? '—'}
+            </dd>
             <dt>Assignee</dt>
             <dd>{issue.assignee?.displayName ?? 'Unassigned'}</dd>
             <dt>Reporter</dt>
             <dd>{issue.reporter?.displayName ?? '—'}</dd>
             <dt>Type</dt>
-            <dd>{issue.issueType ?? '—'}</dd>
+            <dd class={toneClass(issueTypeTone(issue.issueType))}>{issue.issueType ?? '—'}</dd>
             <dt>Project</dt>
             <dd>{issue.projectName ?? issue.projectKey ?? '—'}</dd>
             <dt>Updated</dt>

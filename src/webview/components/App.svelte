@@ -2,7 +2,7 @@
   Root of the Jira editor tab.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { HostToWebview } from '../../shared/protocol';
   import { app } from '../lib/app.svelte';
   import { isTextTarget } from '../lib/format';
@@ -39,6 +39,22 @@
     app.persist();
   });
 
+  // An issue that stays selected alone for a moment is read, like a previewed email.
+  // The candidate is chosen when the only selected issue changes, and when the
+  // user first acts after a reload (a restored selection is not read before).
+  $effect(() => {
+    const id = app.soleSelected;
+    const active = app.userActive;
+    untrack(() => app.chooseReadCandidate(active ? id : null));
+  });
+  // The timer runs only while the page has the focus and the issue is on screen.
+  $effect(() => {
+    const candidate = app.readCandidate;
+    if (candidate && app.pageFocused && app.onScreenIds.has(candidate.issueId)) {
+      return untrack(() => app.readAfterSelection(candidate));
+    }
+  });
+
   // Restore the scroll position after a collection change or a reload.
   $effect(() => {
     const top = app.restoreScroll;
@@ -73,7 +89,13 @@
   }
 </script>
 
-<svelte:window onkeydown={windowKeydown} />
+<svelte:window
+  onkeydown={windowKeydown}
+  onkeydowncapture={() => (app.userActive = true)}
+  onpointerdowncapture={() => (app.userActive = true)}
+  onfocus={() => (app.pageFocused = true)}
+  onblur={() => (app.pageFocused = false)}
+/>
 
 <div class="app">
   {#if !payload}

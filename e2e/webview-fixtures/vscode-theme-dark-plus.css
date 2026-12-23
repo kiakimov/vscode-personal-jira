@@ -8,6 +8,7 @@
  * variable names and swap the <link> in the HTML fixtures.
  */
 :root {
+  --vscode-scrollbar-shadow: #000000;
   --vscode-editor-background: #1e1e1e;
   --vscode-sideBar-background: #252526;
   --vscode-editor-foreground: #d4d4d4;

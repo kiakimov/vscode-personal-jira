@@ -32,12 +32,14 @@ export interface VsCodeMessage {
 /**
  * Install the VS Code API mock on a page before navigation.
  * Must be called before page.goto().
+ *
+ * @param initialState Webview state as saved before a reload.
  */
-export async function installVsCodeMock(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function installVsCodeMock(page: Page, initialState?: unknown): Promise<void> {
+  await page.addInitScript((initial: unknown) => {
     // Storage for captured messages and state
     const postedMessages: Array<{ type: string; [key: string]: unknown }> = [];
-    let webviewState: unknown = undefined;
+    let webviewState: unknown = initial;
 
     // Mock implementation of acquireVsCodeApi
     function createMockVsCodeApi() {
@@ -81,7 +83,7 @@ export async function installVsCodeMock(page: Page): Promise<void> {
       getLastPostedMessage: () => postedMessages[postedMessages.length - 1],
       getState: () => webviewState,
     };
-  });
+  }, initialState);
 }
 
 /**

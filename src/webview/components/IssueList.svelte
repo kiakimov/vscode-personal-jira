@@ -7,6 +7,7 @@
   import type { ColumnId, IssueRow, PersonalPriority } from '../../shared/types';
   import { app } from '../lib/app.svelte';
   import { send } from '../lib/messages';
+  import { issueTypeTone, jiraPriorityTone, toneClass } from '../lib/tones';
   import {
     cellText,
     COLUMN_LABELS,
@@ -407,9 +408,15 @@
   </span>
 {/snippet}
 
-{#snippet jiraPriority(row: IssueRow)}
-  <span class="jira-priority" title={JIRA_PRIORITY_HINT} data-testid="jira-priority-{row.issue.key}">
-    {row.issue.unavailable ? '' : `Jira: ${row.issue.priority ?? '—'}`}
+<!-- The compact list shows "Jira: <priority>"; the table column shows the priority only. -->
+{#snippet jiraPriority(row: IssueRow, prefix: boolean)}
+  {@const text = cellText(row, 'jiraPriority')}
+  <span
+    class="jira-priority {toneClass(jiraPriorityTone(row.issue.priority))}"
+    title={JIRA_PRIORITY_HINT}
+    data-testid="jira-priority-{row.issue.key}"
+  >
+    {prefix && text ? `Jira: ${text}` : text}
   </span>
 {/snippet}
 
@@ -456,9 +463,12 @@
   {:else if column === 'key'}
     {@render keyCell(row)}
   {:else if column === 'jiraPriority'}
-    <span class="jira-priority" title={JIRA_PRIORITY_HINT} data-testid="jira-priority-{row.issue.key}">
-      {cellText(row, column)}
-    </span>
+    {@render jiraPriority(row, false)}
+  {:else if column === 'type'}
+    <span
+      class="issue-type {toneClass(issueTypeTone(row.issue.issueType))}"
+      data-testid="type-{row.issue.key}">{cellText(row, column)}</span
+    >
   {:else}
     {cellText(row, column)}
   {/if}
@@ -579,7 +589,7 @@
         {/if}
         {#if !row.issue.unavailable}
           <span role="gridcell" class="cell-meta">
-            {@render jiraPriority(row)}
+            {@render jiraPriority(row, true)}
             <span class="sep" aria-hidden="true">·</span>
             <span class="muted">{row.issue.status}</span>
           </span>
@@ -809,7 +819,8 @@
 
   td {
     height: 24px;
-    padding: 0 6px;
+    /* A little more room under each line of the table. */
+    padding: 0 6px 3px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -818,6 +829,25 @@
   .row {
     cursor: default;
     outline: none;
+  }
+
+  /* Odd lines are a little darker with the theme shadow color; hover and selection still win. */
+  .row:nth-child(odd) {
+    background: color-mix(
+      in srgb,
+      var(--vscode-editor-background) 70%,
+      var(--vscode-scrollbar-shadow, var(--vscode-editor-background))
+    );
+  }
+
+  /* High contrast: a black background cannot get darker, so odd lines get a trace of the text color. */
+  :global(body.vscode-high-contrast) .row:nth-child(odd),
+  :global(body.vscode-high-contrast-light) .row:nth-child(odd) {
+    background: color-mix(
+      in srgb,
+      var(--vscode-editor-background) 88%,
+      var(--vscode-editor-foreground)
+    );
   }
 
   .row:hover {
@@ -886,6 +916,12 @@
     text-decoration: underline;
   }
 
+  /* Tone colors can be unreadable on the selection background. */
+  .selected .jira-priority,
+  .selected .issue-type {
+    color: inherit;
+  }
+
   /* The link color can be unreadable on the selection background. */
   .selected .key-link {
     color: inherit;
@@ -910,7 +946,7 @@
   }
 
   .jira-priority {
-    color: var(--vscode-descriptionForeground);
+    color: var(--tone, var(--vscode-descriptionForeground));
   }
 
   .compact .row {

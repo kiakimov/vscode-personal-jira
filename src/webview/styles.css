@@ -66,3 +66,49 @@ textarea {
 ::-webkit-scrollbar-thumb:active {
   background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4));
 }
+
+/*
+ * Important priorities and issue types in theme colors (src/webview/lib/tones.ts).
+ * The colors are theme text colors (error, warning, link), mixed with the text
+ * color where needed, so they stay readable on light, dark and high-contrast
+ * backgrounds. Each tone sets --tone, so a component can use it for a border.
+ */
+.tone-critical,
+.tone-bug {
+  --tone: var(--vscode-errorForeground);
+  color: var(--tone);
+  font-weight: 600;
+}
+
+.tone-high {
+  --tone: color-mix(
+    in srgb,
+    var(--vscode-errorForeground) 50%,
+    var(--vscode-editorWarning-foreground, var(--vscode-errorForeground))
+  );
+  color: var(--tone);
+}
+
+.tone-medium {
+  --tone: color-mix(
+    in srgb,
+    var(--vscode-editorWarning-foreground, var(--vscode-errorForeground)) 65%,
+    var(--vscode-editor-foreground)
+  );
+  color: var(--tone);
+}
+
+.tone-task {
+  --tone: var(--vscode-textLink-foreground);
+  color: var(--tone);
+}
+
+/* A sub-task is a task color closer to the text color. */
+.tone-subtask {
+  --tone: color-mix(
+    in srgb,
+    var(--vscode-textLink-foreground) 60%,
+    var(--vscode-editor-foreground)
+  );
+  color: var(--tone);
+}

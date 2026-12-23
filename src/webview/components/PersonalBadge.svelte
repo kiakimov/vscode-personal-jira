@@ -5,6 +5,7 @@
 <script lang="ts">
   import { PERSONAL_PRIORITIES, type PersonalPriority } from '../../shared/types';
   import { PERSONAL_PRIORITY_HINT } from '../lib/format';
+  import { personalPriorityTone, toneClass } from '../lib/tones';
 
   let {
     priority,
@@ -18,6 +19,8 @@
     onchange?: (priority: PersonalPriority | null) => void;
   } = $props();
 
+  const tone = $derived(personalPriorityTone(priority));
+
   function change(event: Event) {
     const value = (event.currentTarget as HTMLSelectElement).value;
     onchange?.(value ? (value as PersonalPriority) : null);
@@ -25,7 +28,12 @@
 </script>
 
 <span class="badge-wrap" class:editable title={PERSONAL_PRIORITY_HINT}>
-  <span class="badge" class:empty={!priority} data-testid={testId}>{priority ?? '—'}</span>
+  <span
+    class="badge {toneClass(tone)}"
+    class:empty={!priority}
+    class:toned={Boolean(tone)}
+    data-testid={testId}>{priority ?? '—'}</span
+  >
   {#if editable}
     <select
       class="overlay"
@@ -63,6 +71,12 @@
     font-weight: 600;
     line-height: 16px;
     text-align: center;
+  }
+
+  /* P0–P2: a frame in the tone; fill and text keep the theme badge colors. */
+  .badge.toned {
+    border-color: var(--tone);
+    box-shadow: inset 0 0 0 1px var(--tone);
   }
 
   .badge.empty {

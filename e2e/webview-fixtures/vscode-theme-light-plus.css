@@ -7,6 +7,7 @@
  * Mirrors the structure of vscode-theme-dark-plus.css for light theme testing.
  */
 :root {
+  --vscode-scrollbar-shadow: #dddddd;
   --vscode-editor-background: #ffffff;
   --vscode-sideBar-background: #f3f3f3;
   --vscode-editor-foreground: #333333;

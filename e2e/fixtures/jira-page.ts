@@ -15,9 +15,9 @@ import {
 export async function openJira(
   page: Page,
   payload: CollectionPayload,
-  options: { light?: boolean } = {}
+  options: { light?: boolean; state?: unknown } = {}
 ): Promise<void> {
-  await installVsCodeMock(page);
+  await installVsCodeMock(page, options.state);
   await page.goto(options.light ? '/jira-light.html' : '/jira.html');
   await expect
     .poll(async () => (await sent(page)).some((message) => message.type === 'ready'))

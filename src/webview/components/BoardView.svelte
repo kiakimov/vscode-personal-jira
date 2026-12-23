@@ -5,6 +5,7 @@
 <script lang="ts">
   import type { BoardColumn, IssueRow } from '../../shared/types';
   import { app } from '../lib/app.svelte';
+  import { jiraPriorityTone, toneClass } from '../lib/tones';
   import { JIRA_PRIORITY_HINT } from '../lib/format';
   import { send } from '../lib/messages';
   import { clickSelection, isNoopMove } from '../lib/order';
@@ -358,7 +359,10 @@
                 <ChangeLine update={row.update} issueKey={row.issue.key} />
               {/if}
               <div class="card-meta">
-                <span title={JIRA_PRIORITY_HINT}>Jira: {row.issue.priority ?? '—'}</span>
+                <span
+                  class="jira-priority {toneClass(jiraPriorityTone(row.issue.priority))}"
+                  title={JIRA_PRIORITY_HINT}>Jira: {row.issue.priority ?? '—'}</span
+                >
                 <span aria-hidden="true">·</span>
                 <span>{row.issue.status}</span>
                 {#if row.issue.assignee}
@@ -531,6 +535,11 @@
   .card.selected {
     background: var(--vscode-list-inactiveSelectionBackground);
     border-color: var(--vscode-focusBorder);
+  }
+
+  /* Tone colors can be unreadable on the selection background. */
+  .card.selected .jira-priority {
+    color: inherit;
   }
 
   .card.drop-before {

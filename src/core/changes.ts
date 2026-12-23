@@ -31,11 +31,13 @@ const IGNORED_FIELDS = new Set([
 const IGNORED_AUTHOR = /^tempo/i;
 
 /**
- * False for a recorded change that is not news: an ignored field, or a
- * history entry of a Tempo app. Cleans changes recorded by older versions.
+ * False for a recorded change that is not news: your own change, an ignored
+ * field, or a history entry of a Tempo app. Cleans changes recorded by older
+ * versions.
  */
 export function isNews(change: IssueChange): boolean {
   return !(
+    change.byMe ||
     IGNORED_FIELDS.has(change.field.toLowerCase()) ||
     (change.id.startsWith('h:') && IGNORED_AUTHOR.test(change.author ?? ''))
   );
@@ -149,7 +151,7 @@ function historyChanges(entries: ChangeHistory[], myAccountId?: string): IssueCh
             from: short(item.from),
             to: short(item.to),
           }))
-          .filter((change) => !IGNORED_FIELDS.has(change.field.toLowerCase()))
+          .filter(isNews)
   );
 }
 
@@ -214,19 +216,31 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
     const fresh = newIssues.get(issue.id);
     if (fresh) {
       const event = newIssueEvent(issue, at, input, fresh.since, fresh.label);
-      add(issue.id, [event]);
+      const history = input.histories.get(issue.id);
+      // History since the previous snapshot, or else since the creation or the previous refresh.
+      const since = event.field === 'Created' ? issue.created : fresh.since;
+      const window = history
+        ? historyBetween(history, before ?? { ...issue, updated: since }, issue)
+        : [];
+      // The issue entered the query only through your own changes (you assigned
+      // it to yourself, reopened it): that is not news. Without history the
+      // reason is unknown and the event stays.
+      const meaningful = window.filter(
+        (entry) =>
+          !IGNORED_AUTHOR.test(entry.author ?? '') &&
+          entry.items.some((item) => !IGNORED_FIELDS.has(item.field.toLowerCase()))
+      );
+      const ownOnly =
+        Boolean(input.myAccountId) &&
+        meaningful.length > 0 &&
+        meaningful.every((entry) => entry.authorId === input.myAccountId);
+      if (!event.byMe && !(event.field !== 'Created' && ownOnly)) {
+        add(issue.id, [event]);
+      }
       if (!before) {
         // Changes between the creation (or the previous refresh) and this snapshot.
-        const since = event.field === 'Created' ? issue.created : fresh.since;
-        const history = input.histories.get(issue.id);
-        if (history && since) {
-          add(
-            issue.id,
-            historyChanges(
-              historyBetween(history, { ...issue, updated: since }, issue),
-              input.myAccountId
-            )
-          );
+        if (since) {
+          add(issue.id, historyChanges(window, input.myAccountId));
         }
         continue;
       }
@@ -259,8 +273,8 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
         { id: `o:${issue.id}:${at}`, at, field: 'Other change (for example a comment)' },
       ]);
     }
-    // Otherwise the history only has ignored changes, such as Rank, logged
-    // work or Tempo updates.
+    // Otherwise the history only has ignored changes, such as your own, Rank,
+    // logged work or Tempo updates.
   }
 
   for (const issueId of input.missing) {

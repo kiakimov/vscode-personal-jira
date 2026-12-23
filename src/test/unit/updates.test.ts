@@ -51,7 +51,7 @@ describe('detectChanges', () => {
     now: '2026-12-23T10:00:00Z',
   };
 
-  it('uses the Jira history after the previous update, marks own changes and skips Rank', () => {
+  it('uses the Jira history after the previous update and skips own changes and Rank', () => {
     const histories = new Map([
       [
         '1',
@@ -81,17 +81,8 @@ describe('detectChanges', () => {
       histories,
       myAccountId: 'acc-me',
     });
-    expect(changes['1']).toEqual([
-      {
-        id: 'h:h1:0',
-        at: '2026-12-21T10:00:00.000Z',
-        author: 'Me Example',
-        byMe: true,
-        field: 'status',
-        from: 'To Do',
-        to: 'In Progress',
-      },
-    ]);
+    // The older entry is before the previous update; the newer one is your own.
+    expect(changes).toEqual({});
   });
 
   it('falls back to the snapshot difference, then to a generic entry', () => {
@@ -260,10 +251,18 @@ describe('Updated through refreshes', () => {
       jira.me
     );
     await sync.refresh();
+    // Your own change is not news.
+    expect(builder().row('102').update).toBeUndefined();
+    jira.change(
+      '102',
+      { priority: 'High' },
+      { field: 'priority', from: 'Medium', to: 'High' },
+      '2026-12-23T10:00:00.000+0000'
+    );
+    await sync.refresh();
     const update = builder().row('102').update!;
     expect(update.unread).toBe(true);
-    expect(update.changes.map(describeChange)).toEqual(['Status: To Do → Done']);
-    expect(update.changes[0].byMe).toBe(true);
+    expect(update.changes.map(describeChange)).toEqual(['Priority: Medium → High']);
     expect(store.personal.current.watched).toEqual(expect.arrayContaining(['101', '102', '103']));
     expect(jira.writeRequests()).toEqual([]);
   });
@@ -1182,5 +1181,200 @@ describe('cleanup of changes that are not news', () => {
       ],
     });
     expect(doc.updates).toEqual({});
+  });
+});
+
+describe('your own changes', () => {
+  const base = { missing: [], now: '2026-12-23T10:00:00Z', myAccountId: 'acc-me' };
+  const mine = { authorId: 'acc-me', author: 'Me Example' };
+
+  it('keeps the changes of others from a mixed refresh', () => {
+    const changes = detectChanges({
+      ...base,
+      newlyAssigned: [],
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ updated: '2026-12-21T12:00:00.000+0000' })],
+      histories: new Map([
+        [
+          '1',
+          [
+            {
+              id: 'm',
+              created: '2026-12-21T10:00:00.000+0000',
+              ...mine,
+              items: [{ field: 'status', from: 'A', to: 'B' }],
+            },
+            {
+              id: 'o',
+              created: '2026-12-21T11:00:00.000+0000',
+              author: 'Ada',
+              authorId: 'acc-ada',
+              items: [{ field: 'priority', from: 'Low', to: 'High' }],
+            },
+          ],
+        ],
+      ]),
+    });
+    expect(changes['1'].map((change) => change.id)).toEqual(['h:o:0']);
+  });
+
+  it('does not report an issue you created or assigned to yourself', () => {
+    const changes = detectChanges({
+      ...base,
+      previous: { '2': snapshot({ id: '2', key: 'A-2' }) },
+      fresh: [
+        snapshot({
+          id: '1',
+          created: '2026-12-22T09:00:00.000+0000',
+          updated: '2026-12-22T09:00:00.000+0000',
+          reporter: { accountId: 'acc-me', displayName: 'Me Example' },
+        }),
+        snapshot({ id: '2', key: 'A-2', updated: '2026-12-22T09:30:00.000+0000' }),
+        snapshot({ id: '3', key: 'A-3', updated: '2026-12-22T09:40:00.000+0000' }),
+      ],
+      newlyAssigned: ['1', '2', '3'],
+      newSince: '2026-12-22T08:00:00.000Z',
+      histories: new Map([
+        [
+          '2',
+          [
+            {
+              id: 'a',
+              created: '2026-12-22T09:30:00.000+0000',
+              ...mine,
+              items: [{ field: 'assignee', from: 'Ada', to: 'Me Example' }],
+            },
+          ],
+        ],
+        [
+          '3',
+          [
+            {
+              id: 'b',
+              created: '2026-12-22T09:40:00.000+0000',
+              author: 'Ada',
+              authorId: 'acc-ada',
+              items: [{ field: 'assignee', from: 'Ada', to: 'Me Example' }],
+            },
+          ],
+        ],
+      ]),
+    });
+    // Issue 3 was assigned to you by someone else.
+    expect(Object.keys(changes)).toEqual(['3']);
+    expect(changes['3'].map(describeChange)).toEqual([
+      'New in Inbox',
+      'Assignee: Ada → Me Example',
+    ]);
+  });
+
+  it('drops your own changes recorded by older versions', () => {
+    const doc = migrate({
+      schemaVersion: 4,
+      updates: {
+        '1': {
+          issueId: '1',
+          lastChangedAt: '2026-12-21T11:00:00.000Z',
+          unread: true,
+          changes: [{ id: 'h:m:0', at: '2026-12-21T11:00:00.000Z', field: 'status', byMe: true }],
+        },
+      },
+      watched: ['1'],
+    });
+    expect(doc.updates).toEqual({});
+    expect(doc.watched).toEqual(['1']);
+  });
+});
+
+describe('your own changes: review regressions', () => {
+  const base = { missing: [], now: '2026-12-23T10:00:00Z', myAccountId: 'acc-me' };
+  const mine = { authorId: 'acc-me', author: 'Me Example' };
+  const ada = { authorId: 'acc-ada', author: 'Ada' };
+  const entry = (id: string, at: string, who: object, field: string, from = 'A', to = 'B') => ({
+    id,
+    created: at,
+    ...who,
+    items: [{ field, from, to }],
+  });
+  const detectNew = (
+    histories: ChangeHistory[],
+    options: { previous?: boolean; involved?: boolean; created?: string } = {}
+  ) =>
+    detectChanges({
+      ...base,
+      previous: options.previous ? { '1': snapshot() } : {},
+      fresh: [
+        snapshot({
+          updated: '2026-12-22T10:00:00.000+0000',
+          ...(options.created ? { created: options.created } : {}),
+          ...(options.created
+            ? { reporter: { accountId: 'acc-me', displayName: 'Me Example' } }
+            : {}),
+        }),
+      ],
+      newlyAssigned: options.involved ? [] : ['1'],
+      newlyInvolved: options.involved ? ['1'] : [],
+      newSince: '2026-12-22T08:00:00.000Z',
+      involvedSince: '2026-12-22T08:00:00.000Z',
+      histories: new Map([['1', histories]]),
+    })['1'] ?? [];
+
+  it('R1: reports an issue that someone else assigned to you after your own reassignment', () => {
+    const changes = detectNew(
+      [
+        entry('a', '2026-12-22T09:00:00.000+0000', mine, 'assignee', 'Me Example', 'Ada'),
+        entry('b', '2026-12-22T09:30:00.000+0000', ada, 'assignee', 'Ada', 'Me Example'),
+      ],
+      { previous: true }
+    );
+    expect(changes.map(describeChange)).toEqual(['New in Inbox', 'Assignee: Ada → Me Example']);
+  });
+
+  it('R2: does not report an issue that you reopened yourself', () => {
+    const reopen = [entry('r', '2026-12-22T09:00:00.000+0000', mine, 'status', 'Done', 'To Do')];
+    expect(detectNew(reopen, { previous: true })).toEqual([]);
+    expect(detectNew(reopen, { involved: true })).toEqual([]);
+    // Rank or logged work of others does not count as their change.
+    expect(
+      detectNew(
+        [...reopen, entry('w', '2026-12-22T09:10:00.000+0000', ada, 'timespent', '0', '60')],
+        { previous: true }
+      )
+    ).toEqual([]);
+  });
+
+  it('keeps the event when the history has no reason or an older own change', () => {
+    expect(detectNew([], { previous: true }).map((change) => change.field)).toEqual([
+      'New in Inbox',
+      'Other change (for example a comment)',
+    ]);
+    // Your own assignment before the previous refresh is outside the window.
+    expect(
+      detectNew([entry('o', '2026-12-22T07:00:00.000+0000', mine, 'assignee')]).map(
+        (change) => change.field
+      )
+    ).toEqual(['New in Inbox']);
+  });
+
+  it('keeps changes of others to an issue you created', () => {
+    const changes = detectNew(
+      [entry('c', '2026-12-22T09:30:00.000+0000', ada, 'priority', 'Low', 'High')],
+      { created: '2026-12-22T09:00:00.000+0000' }
+    );
+    expect(changes.map(describeChange)).toEqual(['Priority: Low → High']);
+  });
+
+  it('does not make a read entry unread with your own change', () => {
+    const doc = emptyDoc();
+    recordUpdates(doc, { '1': [{ id: 'h:x:0', at: '2026-12-21T10:00:00.000Z', field: 'status' }] });
+    markUpdatesRead(doc, ['1'], true);
+    recordUpdates(doc, {
+      '1': [{ id: 'h:y:0', at: '2026-12-22T10:00:00.000Z', field: 'status', byMe: true }],
+    });
+    expect(doc.updates['1']).toMatchObject({
+      unread: false,
+      lastChangedAt: '2026-12-21T10:00:00.000Z',
+    });
+    expect(doc.updates['1'].changes).toHaveLength(1);
   });
 });

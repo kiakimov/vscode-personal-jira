@@ -19,6 +19,43 @@ import {
 import type { BuiltinCollectionId, Container } from '../shared/types';
 import { summarizeUpdate } from '../shared/updates';
 
+/** Resource of the Notifications item, so a file decoration can color its label. */
+export const NOTIFICATIONS_URI = vscode.Uri.parse('jira-personal:/notifications');
+
+/**
+ * Colors the Notifications label while it has entries, like an inbox with
+ * mail. Tree items cannot be bold; a decoration color is the stable way to
+ * emphasize one.
+ */
+export class NotificationsDecoration implements vscode.FileDecorationProvider, vscode.Disposable {
+  private readonly emitter = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChangeFileDecorations = this.emitter.event;
+  private readonly subscription: vscode.Disposable;
+
+  constructor(private readonly app: JiraPersonal) {
+    this.subscription = app.onDidChange(() => this.emitter.fire(NOTIFICATIONS_URI));
+  }
+
+  provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
+    if (uri.scheme !== NOTIFICATIONS_URI.scheme || uri.path !== NOTIFICATIONS_URI.path) {
+      return undefined;
+    }
+    const count = this.app.builder()?.count('updated') ?? 0;
+    return count > 0
+      ? new vscode.FileDecoration(
+          undefined,
+          'Notifications has entries',
+          new vscode.ThemeColor('list.highlightForeground')
+        )
+      : undefined;
+  }
+
+  dispose(): void {
+    this.subscription.dispose();
+    this.emitter.dispose();
+  }
+}
+
 /** A node of the navigation tree. */
 export type NavNode =
   | { type: 'builtin'; id: BuiltinCollectionId }
@@ -127,6 +164,9 @@ export class NavigationTree
           const unread = this.app.store ? unreadUpdateCount(this.app.store.personal.current) : 0;
           const total = builder.count('updated');
           item.description = unread ? `${unread} new · ${total}` : String(total);
+          // NotificationsDecoration colors the label while there are entries.
+          item.resourceUri = NOTIFICATIONS_URI;
+          item.iconPath = new vscode.ThemeIcon(total > 0 ? 'bell-dot' : 'bell');
         } else if (node.id !== 'search' && builder) {
           item.description = String(builder.count(node.id));
         }

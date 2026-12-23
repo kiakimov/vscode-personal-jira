@@ -1,7 +1,7 @@
 /**
  * "Notifications" collection and change markers.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { localDay } from '../src/shared/filters';
 import { defaultViewState } from '../src/shared/types';
 import { LIST_TODAY, listWithUpdatesPayload, updatedPayload } from './fixtures/jira-data';
@@ -382,4 +382,152 @@ test('table without Key puts the marker in the first column', async ({ page }) =
   await expect(cells.nth(1)).toContainText('P1');
   await expect(cells.nth(1).getByTestId('changed-ALPHA-2')).toHaveAttribute('data-state', 'unread');
   await expect(page.getByTestId('row-ALPHA-2').getByTestId('changed-ALPHA-2')).toHaveCount(1);
+});
+
+test('a row that stays selected alone for 2 seconds is read', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-03-11T09:00:00Z') });
+  await openJira(page, updatedPayload());
+  await page.clock.pauseAt(new Date('2026-03-11T10:00:00Z'));
+  const row = page.getByTestId('row-ALPHA-2');
+  const marks = () => sentOfType(page, 'markUpdatesRead');
+
+  // Moving on before 2 seconds does not read it.
+  await row.click();
+  await page.clock.runFor(1500);
+  await page.getByTestId('row-BETA-7').click();
+  await page.clock.runFor(3000);
+  expect(await marks()).toEqual([]);
+
+  // Several selected rows are not read either.
+  await row.click({ modifiers: ['ControlOrMeta'] });
+  await page.clock.runFor(3000);
+  expect(await marks()).toEqual([]);
+
+  await row.click();
+  await page.clock.runFor(1999);
+  expect(await marks()).toEqual([]);
+  await page.clock.runFor(1);
+  expect(await expectSent(page, 'markUpdatesRead')).toEqual({
+    type: 'markUpdatesRead',
+    issueIds: ['10002'],
+    read: true,
+    seen: { '10002': 'ch-2' },
+  });
+
+  // Marked unread again while still selected: it stays unread.
+  await row.press('Shift+U');
+  await page.clock.runFor(5000);
+  expect((await marks()).at(-1)).toMatchObject({ read: false });
+  expect(await marks()).toHaveLength(2);
+});
+
+test('R3: a manual read and unread mark stops the read timer', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-03-11T09:00:00Z') });
+  await openJira(page, updatedPayload());
+  await page.clock.pauseAt(new Date('2026-03-11T10:00:00Z'));
+  const row = page.getByTestId('row-ALPHA-2');
+  await row.click();
+  await page.clock.runFor(500);
+  await row.press('Shift+U');
+  await row.press('Shift+U');
+  await page.clock.runFor(5000);
+  expect((await sentOfType(page, 'markUpdatesRead')).map((mark) => mark.read)).toEqual([
+    true,
+    false,
+  ]);
+});
+
+test('R2: a page without the focus does not read', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-03-11T09:00:00Z') });
+  await openJira(page, updatedPayload());
+  await page.clock.pauseAt(new Date('2026-03-11T10:00:00Z'));
+  await page.getByTestId('row-ALPHA-2').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.clock.runFor(5000);
+  expect(await sentOfType(page, 'markUpdatesRead')).toEqual([]);
+  // Back in focus, the 2 seconds start again.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.runFor(2000);
+  expect(await sentOfType(page, 'markUpdatesRead')).toHaveLength(1);
+});
+
+test('R4: a selection restored after a reload is read only after the user acts', async ({
+  browser,
+}) => {
+  const first = await browser.newPage();
+  await openJira(first, updatedPayload());
+  await first.getByTestId('row-ALPHA-2').click();
+  const state = await first.evaluate(() =>
+    (
+      window as unknown as { __vscodeTestHelpers: { getState: () => unknown } }
+    ).__vscodeTestHelpers.getState()
+  );
+  await first.close();
+
+  const page = await browser.newPage();
+  await page.clock.install({ time: new Date('2026-03-11T09:00:00Z') });
+  await openJira(page, updatedPayload(), { state });
+  await page.clock.pauseAt(new Date('2026-03-11T10:00:00Z'));
+  await expect(page.getByTestId('row-ALPHA-2')).toHaveAttribute('aria-selected', 'true');
+  await page.clock.runFor(5000);
+  expect(await sentOfType(page, 'markUpdatesRead')).toEqual([]);
+  await page.getByTestId('row-ALPHA-2').click();
+  await page.clock.runFor(2000);
+  expect(await sentOfType(page, 'markUpdatesRead')).toHaveLength(1);
+  await page.close();
+});
+
+test.describe('read timer review regressions', () => {
+  async function open(page: Page, payload = updatedPayload()) {
+    await page.clock.install({ time: new Date('2026-03-11T09:00:00Z') });
+    await openJira(page, payload);
+    await page.clock.pauseAt(new Date('2026-03-11T10:00:00Z'));
+  }
+  const marks = (page: Page) => sentOfType(page, 'markUpdatesRead');
+
+  test('R3: a manual unread mark survives a focus change', async ({ page }) => {
+    await open(page);
+    const row = page.getByTestId('row-ALPHA-2');
+    await row.click();
+    await row.press('Shift+U');
+    await row.press('Shift+U');
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.clock.runFor(5000);
+    expect((await marks(page)).map((mark) => mark.read)).toEqual([true, false]);
+  });
+
+  test('R4: an unscheduled issue in the calendar is read', async ({ page }) => {
+    await open(page, updatedPayload({ view: { ...defaultViewState(), mode: 'calendar' } }));
+    await page.getByTestId('unscheduled-ALPHA-2').click();
+    await page.clock.runFor(2000);
+    expect(await marks(page)).toHaveLength(1);
+  });
+
+  test('R5: hiding the row with a filter restarts the 2 seconds', async ({ page }) => {
+    await open(page);
+    await page.getByTestId('row-ALPHA-2').click();
+    await page.clock.runFor(1500);
+    await page.getByTestId('filter-text').fill('BETA');
+    await page.clock.runFor(1000);
+    await expect(page.getByTestId('row-ALPHA-2')).toHaveCount(0);
+    expect(await marks(page)).toEqual([]);
+    // The text filter applies after a short pause (at most 500 ms here).
+    await page.getByTestId('filter-text').fill('');
+    await page.clock.runFor(500);
+    await expect(page.getByTestId('row-ALPHA-2')).toBeVisible();
+    await page.clock.runFor(1400);
+    expect(await marks(page)).toEqual([]);
+    await page.clock.runFor(600);
+    expect(await marks(page)).toHaveLength(1);
+  });
+
+  test('R6: a manual mark of another issue does not stop the timer', async ({ page }) => {
+    await open(page);
+    await page.getByTestId('row-ALPHA-2').click();
+    await page.keyboard.press('ControlOrMeta+ArrowDown');
+    await page.keyboard.press('Shift+U');
+    await page.clock.runFor(2000);
+    expect((await marks(page)).map((mark) => mark.issueIds)).toEqual([['20007'], ['10002']]);
+  });
 });

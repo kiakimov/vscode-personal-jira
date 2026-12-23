@@ -104,6 +104,9 @@ function patchMeta(meta: IssueRow['meta'], patch: MetaPatch): IssueRow['meta'] {
   return next as IssueRow['meta'];
 }
 
+/** How long an issue must stay selected alone before its update counts as read. */
+const READ_DELAY_MS = 2000;
+
 /** Application state of the editor tab. */
 class AppState {
   /** Current collection from the host. */
@@ -176,6 +179,25 @@ class AppState {
 
   /** Selected issue IDs as a set. */
   selectedSet = $derived(new Set(this.selected));
+
+  /**
+   * True after the first key or pointer press in this page. A selection that
+   * was restored after a reload is not read before the user acts.
+   */
+  userActive = $state(false);
+
+  /** True while this page has the focus. A hidden or background tab reads nothing. */
+  pageFocused = $state(document.hasFocus());
+
+  /**
+   * The only selected unread issue that the read timer may read, with its
+   * newest change when it was chosen. A manual read or unread mark of that
+   * issue clears it, so the timer never overrides the user.
+   */
+  readCandidate = $state.raw<{ issueId: string; newest: string } | null>(null);
+
+  /** The only selected issue, or null for none or several. Changes only with the value. */
+  soleSelected = $derived(this.selected.length === 1 ? this.selected[0] : null);
 
   /** First row of each issue ID, including search rows and board-only rows. */
   rowById = $derived.by(() => {
@@ -525,9 +547,63 @@ class AppState {
     if (ids.length === 0) {
       return;
     }
+    this.dropReadCandidate(ids);
     const seen = this.seenChanges(ids);
     this.patchUpdates(ids, !read);
     send({ type: 'markUpdatesRead', issueIds: ids, read, seen });
+  }
+
+  /**
+   * Chooses the read candidate when the only selected issue changes. Only an
+   * unread issue is a candidate; its newest change is kept, so a change that
+   * arrives later is not read without the user seeing it.
+   */
+  chooseReadCandidate(issueId: string | null): void {
+    const newest = issueId ? this.seenChangeId(issueId) : undefined;
+    this.readCandidate =
+      issueId && newest && this.rowById.get(issueId)?.update?.unread ? { issueId, newest } : null;
+  }
+
+  /** A manual mark of the candidate ends its automatic reading. */
+  private dropReadCandidate(issueIds: string[]): void {
+    if (this.readCandidate && issueIds.includes(this.readCandidate.issueId)) {
+      this.readCandidate = null;
+    }
+  }
+
+  /** Issues on screen: the displayed ones, and in the calendar also the unscheduled strip. */
+  onScreenIds = $derived.by(
+    () =>
+      new Set(
+        this.view.mode === 'calendar'
+          ? [
+              ...this.displayedIds,
+              ...this.visibleIds.filter((id) => !this.rowById.get(id)?.meta.personalDue),
+            ]
+          : this.displayedIds
+      )
+  );
+
+  /**
+   * Starts the read timer of the candidate. Like a previewed email, its update
+   * becomes read after READ_DELAY_MS of continuous focus and visibility (the
+   * caller cancels the timer when either ends), unless the candidate changed
+   * or a newer change arrived.
+   *
+   * @returns Stops the timer.
+   */
+  readAfterSelection(candidate: { issueId: string; newest: string }): () => void {
+    const timer = setTimeout(() => {
+      const { issueId, newest } = candidate;
+      if (
+        this.readCandidate === candidate &&
+        this.rowById.get(issueId)?.update?.unread &&
+        this.seenChangeId(issueId) === newest
+      ) {
+        this.markRead([issueId], true);
+      }
+    }, READ_DELAY_MS);
+    return () => clearTimeout(timer);
   }
 
   /** Shift+U: marks unread updates as read, or all as unread when none is unread. */
@@ -639,6 +715,7 @@ class AppState {
     // The host marks the update as read when it loads details; only the view
     // is updated here, so no second message is sent.
     this.loadDetails(issueId);
+    this.dropReadCandidate([issueId]);
     this.patchUpdates([issueId], false);
   }
 

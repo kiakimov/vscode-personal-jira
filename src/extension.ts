@@ -30,7 +30,7 @@ import {
 import { AuthService } from './jira/AuthService';
 import { parseQuery } from './jira/query';
 import { JiraPanel } from './providers/JiraPanel';
-import { NavigationTree, type NavNode } from './providers/NavigationTree';
+import { NavigationTree, NotificationsDecoration, type NavNode } from './providers/NavigationTree';
 import { openLink } from './providers/browser';
 import { NotificationPopups } from './providers/NotificationPopups';
 import { pickContainer, pickPlacementTarget } from './providers/pickers';
@@ -54,6 +54,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const app = new JiraPersonal(auth, storageRoot, settings);
   const panel = new JiraPanel(context.extensionUri, app);
   const tree = new NavigationTree(app);
+  const decoration = new NotificationsDecoration(app);
+  context.subscriptions.push(decoration, vscode.window.registerFileDecorationProvider(decoration));
   const treeView = vscode.window.createTreeView('jiraPersonal.navigation', {
     treeDataProvider: tree,
     dragAndDropController: tree,

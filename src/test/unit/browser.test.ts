@@ -17,12 +17,12 @@ beforeEach(() => {
 });
 
 describe('openLink', () => {
-  it('opens Jira links in one reused integrated browser tab beside the panel', async () => {
+  it('opens Jira links in one reused integrated browser tab without a split', async () => {
     await openLink(`${SITE}/browse/ALPHA-1`, SITE);
     await openLink(`${SITE}/browse/ALPHA-2`, SITE);
     expect(vscode.commands.executeCommand).toHaveBeenLastCalledWith(INTEGRATED_BROWSER_COMMAND, {
       url: `${SITE}/browse/ALPHA-2`,
-      openToSide: true,
+      openToSide: false,
       reuseUrlFilter: `${SITE}/**`,
     });
     expect(vscode.env.openExternal).not.toHaveBeenCalled();
@@ -34,7 +34,7 @@ describe('openLink', () => {
     await openLink('https://docs.example.com/page', SITE);
     expect(vscode.commands.executeCommand).toHaveBeenCalledWith(INTEGRATED_BROWSER_COMMAND, {
       url: 'https://docs.example.com/page',
-      openToSide: true,
+      openToSide: false,
     });
   });
 

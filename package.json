@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",

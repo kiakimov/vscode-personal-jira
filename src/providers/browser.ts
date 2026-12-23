@@ -41,7 +41,9 @@ export async function openLink(url: string, reuseOrigin?: string): Promise<void>
     const sameSite = reuseOrigin !== undefined && target.origin === new URL(reuseOrigin).origin;
     await vscode.commands.executeCommand(INTEGRATED_BROWSER_COMMAND, {
       url,
-      openToSide: true,
+      // No split: VS Code places a new tab by workbench.browser.newTabPlacement
+      // (by default the active editor group); a reused tab stays where it is.
+      openToSide: false,
       // VS Code matches the filter path as a glob, so "/**" covers every page of the site.
       ...(sameSite ? { reuseUrlFilter: `${target.origin}/**` } : {}),
     });

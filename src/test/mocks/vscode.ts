@@ -65,6 +65,7 @@ export const window = {
   onDidChangeActiveTextEditor: vi.fn(() => ({ dispose: vi.fn() })),
   onDidChangeVisibleTextEditors: vi.fn(() => ({ dispose: vi.fn() })),
   registerWebviewViewProvider: vi.fn(() => ({ dispose: vi.fn() })),
+  registerFileDecorationProvider: vi.fn(() => ({ dispose: vi.fn() })),
 };
 
 // Commands mock implementation
@@ -214,6 +215,20 @@ export class Disposable {
       this.callOnDispose();
     }
   }
+}
+
+// ThemeColor class mock
+export class ThemeColor {
+  constructor(public id: string) {}
+}
+
+// FileDecoration class mock
+export class FileDecoration {
+  constructor(
+    public badge?: string,
+    public tooltip?: string,
+    public color?: ThemeColor
+  ) {}
 }
 
 // ThemeIcon class mock

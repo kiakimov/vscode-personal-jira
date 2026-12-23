@@ -8,11 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in (reporter, watcher), newest first, one entry per issue, until you dismiss it. Entries are unread until you open the issue or mark them as read; the activity bar badge counts unread entries; an optional VS Code pop-up announces new ones. The extension starts with VS Code. While Notifications are on, it refreshes Jira in the background, also with every view closed; otherwise only while a view is visible. Changed issues are marked in all views. Logged work, time tracking, Rank and Tempo updates are ignored when the change history is available. Personal data moves to schema 4.
+- Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in (reporter, watcher), newest first, one entry per issue, until you dismiss it. Entries are unread until you open the issue, keep it selected alone for 2 seconds or mark them as read; Notifications has a colored label in the sidebar while it has entries; the activity bar badge counts unread entries; an optional VS Code pop-up announces new ones. The extension starts with VS Code. While Notifications are on, it refreshes Jira in the background, also with every view closed; otherwise only while a view is visible. Changed issues are marked in all views. Your own changes, logged work, time tracking, Rank and Tempo updates are ignored when the change history is available. Personal data moves to schema 4.
 - Jira Personal: organize Jira Cloud issues in personal folders, lists and smart lists.
 - Inbox, Assigned to me, All my lists, Favorites and Search Jira (key, link, text or JQL).
 - Lists work as labels: list chips on every issue, list intersections with facets of the other lists, and adding an issue to a list by name from the issue details.
-- Personal priority P0–P3 shown next to the Jira priority.
+- Personal priority P0–P3 shown next to the Jira priority. Important priorities, bugs, tasks and sub-tasks use theme colors; odd lines are a little darker.
 - Table, compact list, Kanban board and calendar views with saved filters, sorting and columns.
 - Undo for moves and removed placements.
 - Filters can hide values: a second box per value in every filter menu.
@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The sidebar view title is just "Jira Personal".
 - Settings `jiraPersonal.notifications.enabled` and `jiraPersonal.notifications.showPopups`.
 - Windows of one profile share automatic refreshes: the timer and the start-up refresh run in only one window per interval, so more windows do not send more Jira requests. Manual refreshes and JQL changes still refresh at once.
-- Open Jira and content links in the VS Code integrated browser beside the panel. VS Code versions that support it reuse one tab for the Jira site.
+- Open Jira and content links in the VS Code integrated browser as an editor tab without a split (VS Code places it, by default in the active editor group). VS Code versions that support it reuse one tab for the Jira site.
 - New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).
 - Start Jira Personal as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.
 
