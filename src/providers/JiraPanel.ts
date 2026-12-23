@@ -24,6 +24,7 @@ import {
   type CollectionId,
   type SearchState,
 } from '../shared/types';
+import { openLink } from './browser';
 import { pickPlacementTarget } from './pickers';
 
 /** Editor tab controller. */
@@ -260,7 +261,7 @@ export class JiraPanel implements vscode.Disposable {
         return;
       case 'openLink':
         if (isSafeHref(message.href)) {
-          await vscode.env.openExternal(vscode.Uri.parse(message.href, true));
+          await openLink(message.href, this.app.session?.connection.siteUrl);
         }
         return;
       case 'openTags':
@@ -287,7 +288,7 @@ export class JiraPanel implements vscode.Disposable {
   private async openInJira(issueId: string): Promise<void> {
     const url = this.issueUrl(issueId);
     if (url) {
-      await vscode.env.openExternal(vscode.Uri.parse(url, true));
+      await openLink(url, this.app.session?.connection.siteUrl);
     }
   }
 

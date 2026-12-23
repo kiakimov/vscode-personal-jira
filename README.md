@@ -20,6 +20,7 @@ Organize Jira issues your own way inside VS Code. Put them in personal folders a
 - **Search Jira** — by key, link, text or JQL (`jql: …`), across projects and assignees you can see.
 - **Personal priority P0–P3** next to the Jira priority. Both are shown as text.
 - **Views** — table (columns, widths, sorting, "My order"), compact list, Kanban board (columns are your lists; Option/Alt + drag adds a copy) and a calendar of personal due dates.
+- **Links open inside VS Code.** **Open in Jira** and links in descriptions and comments open in the integrated browser beside the panel. On VS Code versions whose integrated browser supports tab reuse (checked on 1.151), Jira pages reuse one browser tab; older versions open a new tab per link. `mailto:` links, and VS Code versions without the integrated browser, use the system browser.
 - **Undo** for moves and removed placements. Every drag-and-drop has a menu or keyboard alternative.
 
 ## Installation

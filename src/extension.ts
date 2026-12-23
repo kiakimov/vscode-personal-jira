@@ -33,6 +33,7 @@ import { AuthService } from './jira/AuthService';
 import { parseQuery } from './jira/query';
 import { JiraPanel } from './providers/JiraPanel';
 import { NavigationTree, type NavNode } from './providers/NavigationTree';
+import { openLink } from './providers/browser';
 import { pickContainer, pickPlacementTarget } from './providers/pickers';
 import { PERSONAL_PRIORITIES, type CollectionId, type ContainerKind } from './shared/types';
 
@@ -431,11 +432,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const issue = app.store?.cache.current.issues[node.issueId];
     const session = app.session;
     if (issue && session) {
-      await vscode.env.openExternal(
-        vscode.Uri.parse(
-          `${session.connection.siteUrl}/browse/${encodeURIComponent(issue.key)}`,
-          true
-        )
+      await openLink(
+        `${session.connection.siteUrl}/browse/${encodeURIComponent(issue.key)}`,
+        session.connection.siteUrl
       );
     }
   });
