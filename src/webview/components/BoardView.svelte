@@ -126,6 +126,7 @@
   }
 
   function cardClick(event: MouseEvent, id: string) {
+    app.noteClick(event);
     const visible = [...cards.values()].flat().map((row) => row.issue.id);
     const next = clickSelection(app, [...new Set(visible)], id, {
       toggle: event.metaKey || event.ctrlKey,
@@ -321,7 +322,7 @@
             ondragstart={(event) => dragStart(event, row, column)}
             ondragend={dragEnd}
             onclick={(event) => cardClick(event, id)}
-            ondblclick={() => app.openDetails(id)}
+            ondblclick={() => app.toggleDetails(id)}
             oncontextmenu={(event) => {
               event.preventDefault();
               openMenu(event.currentTarget as HTMLElement, event.clientX, event.clientY, row, column);

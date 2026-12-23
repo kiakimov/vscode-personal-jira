@@ -6,6 +6,7 @@
   import { tick, untrack } from 'svelte';
   import type { ColumnId, IssueRow, PersonalPriority } from '../../shared/types';
   import { app } from '../lib/app.svelte';
+  import { send } from '../lib/messages';
   import {
     cellText,
     COLUMN_LABELS,
@@ -253,7 +254,23 @@
     app.focused = id;
   }
 
+  /**
+   * A click on the issue key opens it in Jira. With Shift, Ctrl or Cmd the
+   * click selects rows as anywhere else in the row.
+   */
+  function openKey(event: MouseEvent, id: string) {
+    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      return;
+    }
+    event.stopPropagation();
+    // The second click of a double click does not open a second tab.
+    if (event.detail <= 1) {
+      send({ type: 'openInJira', issueId: id });
+    }
+  }
+
   function rowClick(event: MouseEvent, id: string) {
+    app.noteClick(event);
     const toggle = event.metaKey || event.ctrlKey;
     const next = clickSelection(app, app.visibleIds, id, { toggle, range: event.shiftKey });
     app.selected = next.selected;
@@ -397,7 +414,26 @@
 {/snippet}
 
 {#snippet keyCell(row: IssueRow)}
-  <span class="key">{row.issue.key}</span>
+  {#if row.issue.unavailable}
+    <span class="key">{row.issue.key}</span>
+  {:else}
+    <!-- Not a tab stop: the row keeps keyboard navigation; the context menu has "Open in Jira". -->
+    <button
+      type="button"
+      class="key key-link"
+      tabindex="-1"
+      title="Open {row.issue.key} in Jira"
+      data-testid="key-link-{row.issue.key}"
+      onclick={(event) => openKey(event, row.issue.id)}
+      ondblclick={(event) => event.stopPropagation()}
+      onkeydown={(event) => {
+        // Enter and Space activate the link, not the row shortcuts.
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.stopPropagation();
+        }
+      }}>{row.issue.key}</button
+    >
+  {/if}
   {#if row.update}
     <ChangeMarker update={row.update} issueKey={row.issue.key} />
   {/if}
@@ -503,7 +539,7 @@
         data-testid="row-{row.issue.key}"
         draggable={canReorder}
         onclick={(event) => rowClick(event, id)}
-        ondblclick={() => app.openDetails(id)}
+        ondblclick={() => app.toggleDetails(id)}
         oncontextmenu={(event) => rowContextMenu(event, id)}
         onkeydown={(event) => rowKeydown(event, id)}
         onfocus={() => (app.focused = id)}
@@ -617,7 +653,7 @@
           data-testid="row-{row.issue.key}"
           draggable={canReorder}
           onclick={(event) => rowClick(event, id)}
-          ondblclick={() => app.openDetails(id)}
+          ondblclick={() => app.toggleDetails(id)}
           oncontextmenu={(event) => rowContextMenu(event, id)}
           onkeydown={(event) => rowKeydown(event, id)}
           onfocus={() => (app.focused = id)}
@@ -835,6 +871,25 @@
   .key {
     font-family: var(--vscode-editor-font-family, monospace);
     font-size: 12px;
+  }
+
+  .key-link {
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--vscode-textLink-foreground);
+    cursor: pointer;
+  }
+
+  .key-link:hover {
+    color: var(--vscode-textLink-activeForeground);
+    text-decoration: underline;
+  }
+
+  /* The link color can be unreadable on the selection background. */
+  .selected .key-link {
+    color: inherit;
+    text-decoration: underline;
   }
 
   .star {

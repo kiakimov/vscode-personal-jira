@@ -1,5 +1,7 @@
 <!--
-  Dropdown with a checkbox list. Values of one field combine with OR.
+  Dropdown with two checkboxes per value: "Show" keeps only issues with one of
+  the shown values, "Hide" removes issues with any hidden value. A value is
+  either shown or hidden. Values of one field combine with OR.
 -->
 <script lang="ts">
   import Icon from './Icon.svelte';
@@ -8,6 +10,7 @@
     label,
     options,
     selected,
+    excluded = [],
     testId,
     labels = {},
     onchange,
@@ -15,18 +18,36 @@
     label: string;
     options: string[];
     selected: string[];
+    excluded?: string[];
     testId: string;
     labels?: Record<string, string>;
-    onchange: (values: string[]) => void;
+    onchange: (values: string[], excluded: string[]) => void;
   } = $props();
 
+  /** Values in the trigger: shown ones, then hidden ones with a minus sign. */
+  const counts = $derived(
+    [selected.length ? String(selected.length) : '', excluded.length ? `−${excluded.length}` : '']
+      .filter(Boolean)
+      .join(', ')
+  );
+
+  /** Unique prefix of the checkbox IDs of this menu. */
+  const uid = $props.id();
   let open = $state(false);
   let root = $state<HTMLDivElement>();
   let button = $state<HTMLButtonElement>();
 
   function toggle(value: string) {
     onchange(
-      selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value]
+      selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value],
+      excluded.filter((item) => item !== value)
+    );
+  }
+
+  function toggleExcluded(value: string) {
+    onchange(
+      selected.filter((item) => item !== value),
+      excluded.includes(value) ? excluded.filter((item) => item !== value) : [...excluded, value]
     );
   }
 
@@ -57,32 +78,53 @@
   <button
     type="button"
     class="trigger"
-    class:active={selected.length > 0}
+    class:active={selected.length > 0 || excluded.length > 0}
     aria-haspopup="true"
     aria-expanded={open}
     data-testid="filter-{testId}"
     bind:this={button}
     onclick={() => (open = !open)}
   >
-    <span>{label}{selected.length ? ` (${selected.length})` : ''}</span>
+    <span>{label}{counts ? ` (${counts})` : ''}</span>
     <Icon name="chevron-down" size={12} />
   </button>
   {#if open}
     <div class="popup" role="group" aria-label={label} data-testid="filter-{testId}-options">
-      {#each options as option (option)}
-        <label class="option">
+      {#if options.length}
+        <div
+          class="head"
+          aria-hidden="true"
+          title="First box: show only issues with these values. Second box: hide issues with them."
+        >
+          Show / Hide
+        </div>
+      {/if}
+      {#each options as option, index (option)}
+        {@const text = labels[option] ?? option}
+        {@const showId = `${uid}-${index}`}
+        <div class="option" class:hidden-value={excluded.includes(option)}>
           <input
+            id={showId}
             type="checkbox"
+            title="Show only issues with {text}"
             checked={selected.includes(option)}
             onchange={() => toggle(option)}
           />
-          <span>{labels[option] ?? option}</span>
-        </label>
+          <input
+            type="checkbox"
+            aria-label="Hide {text}"
+            title="Hide issues with {text}"
+            data-testid="filter-{testId}-hide-{option}"
+            checked={excluded.includes(option)}
+            onchange={() => toggleExcluded(option)}
+          />
+          <label for={showId}>{text}</label>
+        </div>
       {:else}
         <span class="muted">No values</span>
       {/each}
-      {#if selected.length}
-        <button type="button" class="clear" onclick={() => onchange([])}>Clear</button>
+      {#if selected.length || excluded.length}
+        <button type="button" class="clear" onclick={() => onchange([], [])}>Clear</button>
       {/if}
     </div>
   {/if}
@@ -128,6 +170,12 @@
     box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
   }
 
+  .head {
+    padding: 0 8px 2px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+
   .option {
     display: flex;
     align-items: center;
@@ -135,11 +183,20 @@
     padding: 1px 8px;
     line-height: 20px;
     white-space: nowrap;
+  }
+
+  .option label {
+    flex: 1;
     cursor: pointer;
   }
 
   .option:hover {
     background: var(--vscode-list-hoverBackground);
+  }
+
+  .hidden-value label {
+    text-decoration: line-through;
+    color: var(--vscode-descriptionForeground);
   }
 
   .muted {

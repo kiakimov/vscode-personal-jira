@@ -274,8 +274,24 @@ describe('lists review (second round)', () => {
       savedFilters: [{ name: 'S', filters: { lists: ['deleted', list] } }],
     });
     const builder = new CollectionBuilder(doc, emptyCache());
-    expect(builder.view('all').filters.lists).toEqual([]);
+    expect(builder.view('all').filters.lists).toBeUndefined();
     expect(builder.view('all').savedFilters[0].filters.lists).toEqual([list]);
+  });
+
+  it('R6: ignores deleted lists in hidden values of filters and smart list conditions', () => {
+    const doc = emptyDoc();
+    const list = createContainer(doc, { kind: 'list', name: 'L', parentId: null });
+    addIssues(doc, list, ['1'], null);
+    // A smart list without JQL shows all known issues; its condition hides list L
+    // and a deleted list.
+    const smart = createContainer(doc, { kind: 'smart', name: 'S', parentId: null });
+    doc.containers.find((item) => item.id === smart)!.localFilter = {
+      exclude: { lists: ['deleted', list] },
+    };
+    setView(doc, 'all', { filters: { exclude: { lists: ['deleted'], statuses: ['Done'] } } });
+    const builder = new CollectionBuilder(doc, emptyCache());
+    expect(builder.view('all').filters).toEqual({ exclude: { statuses: ['Done'] } });
+    expect(builder.smartRows(doc.containers.find((item) => item.id === smart)!).rows).toEqual([]);
   });
 
   it('R9: keeps the list name next to its path', () => {

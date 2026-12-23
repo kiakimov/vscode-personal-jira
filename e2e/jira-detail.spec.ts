@@ -166,3 +166,47 @@ test('the "Add to list" draft is cleared when another issue opens or the pane cl
   await expect(input).toHaveValue('');
   expect(await sentOfType(page, 'addToListByName')).toHaveLength(0);
 });
+
+test('a second double click closes the details; on another row it switches', async ({ page }) => {
+  await openJira(page, listPayload());
+  const pane = page.getByTestId('detail-pane');
+  await page.getByTestId('row-ALPHA-1').dblclick();
+  await expect(pane).toBeVisible();
+  const loads = (await sentOfType(page, 'loadDetails')).length;
+  await page.getByTestId('row-ALPHA-2').dblclick();
+  await expect(pane).toBeVisible();
+  // Switching loads the details once (R3).
+  expect((await sentOfType(page, 'loadDetails')).slice(loads)).toEqual([
+    expect.objectContaining({ issueId: '10002' }),
+  ]);
+  await page.getByTestId('row-ALPHA-2').dblclick();
+  await expect(pane).toHaveCount(0);
+  await expect(page.getByTestId('row-ALPHA-2')).toBeFocused();
+});
+
+test('the issue key opens the issue in Jira', async ({ page }) => {
+  await openJira(page, listPayload());
+  const before = (await sentOfType(page, 'loadDetails')).length;
+  await page.getByTestId('key-link-ALPHA-2').click();
+  expect(await expectSent(page, 'openInJira')).toEqual({ type: 'openInJira', issueId: '10002' });
+  await expect(page.getByTestId('row-ALPHA-2')).not.toHaveAttribute('aria-selected', 'true');
+
+  // A double click on the key opens Jira once and does not open the details (R1).
+  const opened = (await sentOfType(page, 'openInJira')).length;
+  await page.getByTestId('key-link-ALPHA-2').dblclick();
+  await expect(page.getByTestId('detail-pane')).toHaveCount(0);
+  expect((await sentOfType(page, 'loadDetails')).length).toBe(before);
+  expect((await sentOfType(page, 'openInJira')).length).toBe(opened + 1);
+
+  // Enter on the focused key opens Jira, not the details (R5).
+  await page.getByTestId('key-link-ALPHA-2').focus();
+  await page.keyboard.press('Enter');
+  expect((await sentOfType(page, 'openInJira')).length).toBe(opened + 2);
+  await expect(page.getByTestId('detail-pane')).toHaveCount(0);
+
+  // With Cmd or Ctrl the key selects like the rest of the row.
+  const count = (await sentOfType(page, 'openInJira')).length;
+  await page.getByTestId('key-link-ALPHA-2').click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.getByTestId('row-ALPHA-2')).toHaveAttribute('aria-selected', 'true');
+  expect((await sentOfType(page, 'openInJira')).length).toBe(count);
+});

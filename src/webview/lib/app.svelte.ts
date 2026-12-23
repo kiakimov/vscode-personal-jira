@@ -16,7 +16,13 @@ import {
   type SearchState,
   type ViewState,
 } from '../../shared/types';
-import { applyFilters, localDay, matchesFilters, sortRows } from '../../shared/filters';
+import {
+  applyFilters,
+  localDay,
+  matchesFilters,
+  sortRows,
+  withExistingLists,
+} from '../../shared/filters';
 import { calendarDays } from './calendar';
 import { vscode } from '../stores/vscode.svelte';
 import { send, sendMeta, type MetaPatch } from './messages';
@@ -155,21 +161,9 @@ class AppState {
    * Filters as applied locally. A list filter ignores folders and lists that
    * no longer exist; a filter left with no existing list is dropped.
    */
-  activeFilters = $derived.by<FilterState>(() => {
-    const filters = this.view.filters;
-    if (!filters.lists?.length) {
-      return filters;
-    }
-    const lists = filters.lists.filter((id) => this.containerIds.has(id));
-    if (lists.length === filters.lists.length) {
-      return filters;
-    }
-    const next: FilterState = { ...filters, lists };
-    if (lists.length === 0) {
-      delete next.lists;
-    }
-    return next;
-  });
+  activeFilters = $derived.by<FilterState>(() =>
+    withExistingLists(this.view.filters, (id) => this.containerIds.has(id))
+  );
 
   /** Lists that are open now (the collection itself or an intersection). */
   openLists = $derived(new Set(this.payload?.selectedLists ?? []));
@@ -614,6 +608,29 @@ class AppState {
     for (const [containerId, ids] of groups) {
       send({ type: 'remove', issueIds: ids, containerId });
     }
+  }
+
+  /**
+   * Issue whose details were open when the current click sequence began. The
+   * first click of a double click may already switch the details to the row.
+   */
+  private detailsAtFirstClick: string | null = null;
+
+  /** Call first in a row click handler. */
+  noteClick(event: MouseEvent): void {
+    if (event.detail <= 1) {
+      this.detailsAtFirstClick = this.detailId;
+    }
+  }
+
+  /** Double click: opens the details of an issue, or closes them when they showed it already. */
+  toggleDetails(issueId: string): void {
+    if (this.detailId !== issueId) {
+      this.openDetails(issueId);
+    } else if (this.detailsAtFirstClick === issueId) {
+      this.closeDetails();
+    }
+    // Otherwise the first click already switched the details to this issue.
   }
 
   /** Opens the detail pane and requests details. */

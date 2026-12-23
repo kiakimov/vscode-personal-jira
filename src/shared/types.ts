@@ -145,7 +145,28 @@ export interface FilterState {
   personalDue?: DueFilter;
   /** Hide issues in the Jira "done" status category. */
   hideDone?: boolean;
+  /**
+   * Values that hide an issue, by field. Values of one field combine with OR:
+   * an issue with any of them is hidden. A value is either shown or hidden.
+   */
+  exclude?: Partial<Record<ValueFilterKey, string[]>>;
 }
+
+/** Filter fields that hold a list of values. */
+export const VALUE_FILTER_KEYS = [
+  'projects',
+  'types',
+  'jiraPriorities',
+  'statuses',
+  'assignees',
+  'reporters',
+  'sprints',
+  'personalPriorities',
+  'lists',
+] as const;
+
+/** Filter field that holds a list of values. */
+export type ValueFilterKey = (typeof VALUE_FILTER_KEYS)[number];
 
 /** Table and compact list columns. */
 export const COLUMN_IDS = [

@@ -3,7 +3,7 @@
  *
  * Jira snapshots and personal data are joined here. Nothing here writes data.
  */
-import { applyFilters } from '../shared/filters';
+import { applyFilters, withExistingLists } from '../shared/filters';
 import {
   collectionLists,
   defaultViewState,
@@ -461,10 +461,7 @@ export class CollectionBuilder {
 
   /** Filters without deleted folders or lists, which would otherwise hide every row. */
   private withExistingLists(filters: FilterState): FilterState {
-    if (!filters.lists?.length) {
-      return filters;
-    }
-    return { ...filters, lists: filters.lists.filter((id) => this.paths.has(id)) };
+    return withExistingLists(filters, (id) => this.paths.has(id));
   }
 
   /** Builds one collection. Returns undefined for a deleted container. */

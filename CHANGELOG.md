@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Personal priority P0–P3 shown next to the Jira priority.
 - Table, compact list, Kanban board and calendar views with saved filters, sorting and columns.
 - Undo for moves and removed placements.
+- Filters can hide values: a second box per value in every filter menu.
+- The issue key in the table and compact list opens the issue in Jira; a second double click closes the details.
 - Read-only Jira client with an operation allowlist; personal data in the extension's global storage, shared by all windows of a host.
 
 ### Changed

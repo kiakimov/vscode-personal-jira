@@ -2,8 +2,8 @@
  * Local filters: AND across fields, OR within a field, hide done, reset, saved filters.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { listPayload } from './fixtures/jira-data';
-import { expectSent, openJira, sentOfType } from './fixtures/jira-page';
+import { listPayload, LIST_PAYMENTS } from './fixtures/jira-data';
+import { expectSent, host, openJira, sentOfType } from './fixtures/jira-page';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -100,4 +100,77 @@ test('filter by list hides issues that are not in the chosen list', async ({ pag
   expect(await visibleKeys(page)).toEqual(['BETA-7', 'BETA-8']);
   const message = await expectSent(page, 'setView');
   expect(message.patch).toEqual({ filters: { lists: ['list-payments'] } });
+});
+
+test('a second checkbox hides issues with a value', async ({ page }) => {
+  await openJira(page, listPayload());
+  const all = await visibleKeys(page);
+
+  await page.getByTestId('filter-status').click();
+  const options = page.getByTestId('filter-status-options');
+  await options.getByLabel('Hide Done', { exact: true }).check();
+  await page.keyboard.press('Escape');
+  const withoutDone = await visibleKeys(page);
+  expect(withoutDone.length).toBeLessThan(all.length);
+  await expect(page.getByTestId('filter-status')).toHaveText(/Status \(−1\)/);
+  expect((await expectSent(page, 'setView')).patch).toEqual({
+    filters: { exclude: { statuses: ['Done'] } },
+  });
+
+  // Showing a hidden value moves it from Hide to Show.
+  await page.getByTestId('filter-status').click();
+  await options.getByLabel('Done', { exact: true }).check();
+  await expect(options.getByLabel('Hide Done', { exact: true })).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  expect((await expectSent(page, 'setView')).patch).toEqual({ filters: { statuses: ['Done'] } });
+
+  // And back, with the keyboard.
+  await page.getByTestId('filter-status').click();
+  await options.getByLabel('Hide Done', { exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(options.getByLabel('Done', { exact: true })).not.toBeChecked();
+  await options.getByRole('button', { name: 'Clear' }).click();
+  await page.keyboard.press('Escape');
+  expect(await visibleKeys(page)).toEqual(all);
+  expect((await expectSent(page, 'setView')).patch).toEqual({ filters: {} });
+});
+
+test('hides issues of a list', async ({ page }) => {
+  await openJira(page, listPayload());
+  await page.getByTestId('filter-lists').click();
+  await page
+    .getByTestId('filter-lists-options')
+    .getByLabel('Hide Work / Payments', { exact: true })
+    .check();
+  await page.keyboard.press('Escape');
+  expect((await expectSent(page, 'setView')).patch).toEqual({
+    filters: { exclude: { lists: [LIST_PAYMENTS] } },
+  });
+  await expect(page.getByTestId('filter-lists')).toHaveText(/Lists \(−1\)/);
+});
+
+test('checkboxes have clear names and active values stay in the menu', async ({ page }) => {
+  await openJira(page, listPayload());
+  await page.getByTestId('filter-status').click();
+  const options = page.getByTestId('filter-status-options');
+  // R4: one name per control; the label of the value toggles only "Show".
+  await options.getByText('Done', { exact: true }).click();
+  await expect(options.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
+  await expect(options.getByRole('checkbox', { name: 'Hide Done', exact: true })).not.toBeChecked();
+  await options.getByRole('checkbox', { name: 'Hide To Do', exact: true }).check();
+  await page.keyboard.press('Escape');
+
+  // R2: values that no row has any more stay in the menu while they are active.
+  const payload = listPayload();
+  payload.rows = payload.rows.filter((row) => !['Done', 'To Do'].includes(row.issue.status));
+  await host(page, {
+    type: 'collection',
+    payload: {
+      ...payload,
+      view: { ...payload.view, filters: { statuses: ['Done'], exclude: { statuses: ['To Do'] } } },
+    },
+  });
+  await page.getByTestId('filter-status').click();
+  await expect(options.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
+  await expect(options.getByRole('checkbox', { name: 'Hide To Do', exact: true })).toBeChecked();
 });

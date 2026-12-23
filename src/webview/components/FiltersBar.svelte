@@ -8,21 +8,13 @@
     type FilterState,
     type PlacementFilter,
     type UpdatedFilter,
+    type ValueFilterKey,
   } from '../../shared/types';
-  import { filterOptions, isEmptyFilter } from '../../shared/filters';
+  import { filterOptions, isEmptyFilter, withValues } from '../../shared/filters';
   import { app } from '../lib/app.svelte';
   import Icon from './Icon.svelte';
   import MultiSelect from './MultiSelect.svelte';
 
-  type ListKey =
-    | 'projects'
-    | 'types'
-    | 'jiraPriorities'
-    | 'statuses'
-    | 'assignees'
-    | 'reporters'
-    | 'sprints'
-    | 'personalPriorities';
 
   const filters = $derived(app.view.filters);
   /** The board also shows cards of other lists, so their values are offered too. */
@@ -30,15 +22,16 @@
     app.view.mode === 'board' ? [...app.rows, ...(app.payload?.boardRows ?? [])] : app.rows
   );
   const options = $derived(filterOptions(optionRows));
-  /** Lists selected in the filter that still exist. Deleted lists are ignored. */
+  /** Lists shown or hidden in the filter that still exist. Deleted lists are ignored. */
   const selectedLists = $derived(app.activeFilters.lists ?? []);
+  const hiddenLists = $derived(app.activeFilters.exclude?.lists ?? []);
   /**
-   * Lists of the rows plus the selected lists that hold none of them, so an
-   * active list filter can always be seen and cleared.
+   * Lists of the rows plus the shown or hidden lists that hold none of them, so
+   * an active list filter can always be seen and cleared.
    */
   const listOptions = $derived.by(() => {
     const result = options.lists.map((list) => ({ id: list.containerId, path: list.path }));
-    for (const id of selectedLists) {
+    for (const id of [...selectedLists, ...hiddenLists]) {
       const container = app.payload?.containers.find((item) => item.id === id);
       if (container && !result.some((list) => list.id === id)) {
         result.push({ id, path: container.path });
@@ -73,8 +66,18 @@
     app.setFilters(next, debounce);
   }
 
-  function updateList(key: ListKey, values: string[]) {
-    update(key, values as FilterState[typeof key]);
+  /** Sets the shown and hidden values of one field. */
+  function updateList(key: ValueFilterKey, values: string[], hidden: string[]) {
+    app.setFilters(withValues(filters, key, values, hidden));
+  }
+
+  /**
+   * Menu values: those of the rows plus active shown or hidden values that no
+   * row has now, so every active condition can be seen and cleared.
+   */
+  function withActive(values: string[], key: ValueFilterKey): string[] {
+    const active = [...(filters[key] ?? []), ...(filters.exclude?.[key] ?? [])];
+    return [...values, ...active.filter((value) => !values.includes(value))];
   }
 
   function startSave() {
@@ -143,57 +146,65 @@
     options={personalOptions}
     labels={{ none: 'No personal priority' }}
     selected={filters.personalPriorities ?? []}
-    onchange={(values) => updateList('personalPriorities', values)}
+    excluded={filters.exclude?.personalPriorities ?? []}
+    onchange={(values, hidden) => updateList('personalPriorities', values, hidden)}
   />
   <MultiSelect
     label="Project"
     testId="project"
-    options={options.projects}
+    options={withActive(options.projects, 'projects')}
     selected={filters.projects ?? []}
-    onchange={(values) => updateList('projects', values)}
+    excluded={filters.exclude?.projects ?? []}
+    onchange={(values, hidden) => updateList('projects', values, hidden)}
   />
   <MultiSelect
     label="Type"
     testId="type"
-    options={options.types}
+    options={withActive(options.types, 'types')}
     selected={filters.types ?? []}
-    onchange={(values) => updateList('types', values)}
+    excluded={filters.exclude?.types ?? []}
+    onchange={(values, hidden) => updateList('types', values, hidden)}
   />
   <MultiSelect
     label="Jira priority"
     testId="jira-priority"
-    options={options.jiraPriorities}
+    options={withActive(options.jiraPriorities, 'jiraPriorities')}
     selected={filters.jiraPriorities ?? []}
-    onchange={(values) => updateList('jiraPriorities', values)}
+    excluded={filters.exclude?.jiraPriorities ?? []}
+    onchange={(values, hidden) => updateList('jiraPriorities', values, hidden)}
   />
   <MultiSelect
     label="Status"
     testId="status"
-    options={options.statuses}
+    options={withActive(options.statuses, 'statuses')}
     selected={filters.statuses ?? []}
-    onchange={(values) => updateList('statuses', values)}
+    excluded={filters.exclude?.statuses ?? []}
+    onchange={(values, hidden) => updateList('statuses', values, hidden)}
   />
   <MultiSelect
     label="Assignee"
     testId="assignee"
-    options={options.assignees}
+    options={withActive(options.assignees, 'assignees')}
     selected={filters.assignees ?? []}
-    onchange={(values) => updateList('assignees', values)}
+    excluded={filters.exclude?.assignees ?? []}
+    onchange={(values, hidden) => updateList('assignees', values, hidden)}
   />
   <MultiSelect
     label="Reporter"
     testId="reporter"
-    options={options.reporters}
+    options={withActive(options.reporters, 'reporters')}
     selected={filters.reporters ?? []}
-    onchange={(values) => updateList('reporters', values)}
+    excluded={filters.exclude?.reporters ?? []}
+    onchange={(values, hidden) => updateList('reporters', values, hidden)}
   />
-  {#if options.sprints.length}
+  {#if options.sprints.length || filters.sprints?.length || filters.exclude?.sprints?.length}
     <MultiSelect
       label="Sprint"
       testId="sprint"
-      options={options.sprints}
+      options={withActive(options.sprints, 'sprints')}
       selected={filters.sprints ?? []}
-      onchange={(values) => updateList('sprints', values)}
+      excluded={filters.exclude?.sprints ?? []}
+      onchange={(values, hidden) => updateList('sprints', values, hidden)}
     />
   {/if}
   {#if listOptions.length}
@@ -203,7 +214,8 @@
       options={listIds}
       labels={listLabels}
       selected={selectedLists}
-      onchange={(values) => update('lists', values)}
+      excluded={hiddenLists}
+      onchange={(values, hidden) => updateList('lists', values, hidden)}
     />
   {/if}
 

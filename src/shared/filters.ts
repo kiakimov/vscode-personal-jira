@@ -10,6 +10,8 @@ import {
   type IssueRow,
   type PersonalPriority,
   type SortState,
+  type ValueFilterKey,
+  VALUE_FILTER_KEYS,
 } from './types';
 
 /** Value that matches issues without a Jira priority. */
@@ -31,25 +33,89 @@ export function addDays(day: string, days: number): string {
   return localDay(new Date(year, month - 1, date + days));
 }
 
-/** True when a list filter is set and does not contain the value. */
-function excludedBy(values: string[] | undefined, value: string): boolean {
-  return values !== undefined && values.length > 0 && !values.includes(value);
+/** Values of a row for each list filter field. */
+function rowValues(row: IssueRow): Record<ValueFilterKey, string[]> {
+  const { issue, meta } = row;
+  return {
+    projects: [issue.projectKey ?? ''],
+    types: [issue.issueType ?? ''],
+    jiraPriorities: [issue.priority ?? NO_PRIORITY],
+    statuses: [issue.status],
+    assignees: [issue.assignee?.displayName ?? UNASSIGNED],
+    reporters: [issue.reporter?.displayName ?? ''],
+    sprints: issue.sprints ?? [],
+    personalPriorities: [meta.personalPriority ?? 'none'],
+    lists: row.placements.map((placement) => placement.containerId),
+  };
 }
 
-/** True when a list filter is set and contains none of the values. */
-function excludedByAny(values: string[] | undefined, actual: string[]): boolean {
-  return (
-    values !== undefined && values.length > 0 && !actual.some((value) => values.includes(value))
-  );
+/** True when no field of the exclusions has a value. */
+function isEmptyExclude(exclude: FilterState['exclude']): boolean {
+  return Object.values(exclude ?? {}).every((values) => !values?.length);
 }
 
 /** True when the filter state has no active condition. */
 export function isEmptyFilter(filters: FilterState): boolean {
-  return Object.entries(filters).every(([, value]) =>
-    Array.isArray(value)
-      ? value.length === 0
-      : value === undefined || value === false || value === ''
+  return Object.entries(filters).every(([key, value]) =>
+    key === 'exclude'
+      ? isEmptyExclude(value as FilterState['exclude'])
+      : Array.isArray(value)
+        ? value.length === 0
+        : value === undefined || value === false || value === ''
   );
+}
+
+/**
+ * Filters without folders or lists that no longer exist: a deleted list
+ * would otherwise hide every row or stay as an invisible exclusion.
+ * Returns the same object when nothing changes.
+ *
+ * @param filters Filters to clean.
+ * @param exists  True for an existing container ID.
+ */
+export function withExistingLists(
+  filters: FilterState,
+  exists: (containerId: string) => boolean
+): FilterState {
+  const lists = filters.lists?.filter(exists);
+  const hidden = filters.exclude?.lists?.filter(exists);
+  if (
+    (lists?.length ?? 0) === (filters.lists?.length ?? 0) &&
+    (hidden?.length ?? 0) === (filters.exclude?.lists?.length ?? 0)
+  ) {
+    return filters;
+  }
+  return withValues(filters, 'lists', lists ?? [], hidden ?? []);
+}
+
+/**
+ * Filters with new shown and hidden values of one field. Empty values remove
+ * the field, and an exclusion without values is removed.
+ */
+export function withValues(
+  filters: FilterState,
+  key: ValueFilterKey,
+  shown: string[],
+  hidden: string[]
+): FilterState {
+  const next: FilterState = { ...filters };
+  if (shown.length) {
+    (next as Record<ValueFilterKey, string[]>)[key] = shown;
+  } else {
+    delete next[key];
+  }
+  const exclude = { ...next.exclude };
+  if (hidden.length) {
+    exclude[key] = hidden;
+  } else {
+    delete exclude[key];
+  }
+  if (isEmptyExclude(exclude)) {
+    delete next.exclude;
+  } else {
+    next.exclude = exclude;
+  }
+  return next;
 }
 
 /**
@@ -74,26 +140,17 @@ export function matchesFilters(
     }
   }
 
-  if (excludedBy(filters.projects, issue.projectKey ?? '')) {
-    return false;
-  }
-  if (excludedBy(filters.types, issue.issueType ?? '')) {
-    return false;
-  }
-  if (excludedBy(filters.jiraPriorities, issue.priority ?? NO_PRIORITY)) {
-    return false;
-  }
-  if (excludedBy(filters.statuses, issue.status)) {
-    return false;
-  }
-  if (excludedBy(filters.assignees, issue.assignee?.displayName ?? UNASSIGNED)) {
-    return false;
-  }
-  if (excludedBy(filters.reporters, issue.reporter?.displayName ?? '')) {
-    return false;
-  }
-  if (excludedByAny(filters.sprints, issue.sprints ?? [])) {
-    return false;
+  // Shown values: the issue needs one of them. Hidden values: it must have none.
+  const values = rowValues(row);
+  for (const key of VALUE_FILTER_KEYS) {
+    const shown: string[] | undefined = filters[key];
+    if (shown?.length && !values[key].some((value) => shown.includes(value))) {
+      return false;
+    }
+    const hidden = filters.exclude?.[key];
+    if (hidden?.length && values[key].some((value) => hidden.includes(value))) {
+      return false;
+    }
   }
 
   if (filters.updatedWithinDays) {
@@ -102,22 +159,6 @@ export function matchesFilters(
     if (Number.isNaN(updated) || updated < limit) {
       return false;
     }
-  }
-
-  if (
-    filters.personalPriorities?.length &&
-    !filters.personalPriorities.includes(meta.personalPriority ?? 'none')
-  ) {
-    return false;
-  }
-
-  if (
-    excludedByAny(
-      filters.lists,
-      row.placements.map((placement) => placement.containerId)
-    )
-  ) {
-    return false;
   }
 
   if (filters.placement === 'placed' && row.placements.length === 0) {

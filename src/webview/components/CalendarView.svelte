@@ -147,8 +147,11 @@
     data-testid="{where === 'day' ? 'calendar-item' : 'unscheduled'}-{row.issue.key}"
     ondragstart={(event) => dragStart(event, row.issue.id)}
     ondragend={dragEnd}
-    onclick={() => select(row.issue.id)}
-    ondblclick={() => app.openDetails(row.issue.id)}
+    onclick={(event) => {
+      app.noteClick(event);
+      select(row.issue.id);
+    }}
+    ondblclick={() => app.toggleDetails(row.issue.id)}
     onkeydown={(event) => itemKeydown(event, row)}
   >
     <PersonalBadge priority={row.meta.personalPriority} />
