@@ -12,8 +12,34 @@ import type { IssueChange, IssueSnapshot } from '../shared/types';
 /** Longest value text kept for one change. */
 const VALUE_LIMIT = 120;
 
-/** History fields that change too often to be useful, compared in lower case. */
-const IGNORED_FIELDS = new Set(['rank']);
+/**
+ * History fields that are not news, compared in lower case: the Rank, and
+ * time tracking that logging work changes (worklogs, spent time, estimates).
+ */
+const IGNORED_FIELDS = new Set([
+  'rank',
+  'worklogid',
+  'timespent',
+  'timeestimate',
+  'timeoriginalestimate',
+  'aggregatetimespent',
+  'aggregatetimeestimate',
+  'aggregatetimeoriginalestimate',
+]);
+
+/** Authors whose history entries are not news: the Tempo apps (time tracking and planning). */
+const IGNORED_AUTHOR = /^tempo/i;
+
+/**
+ * False for a recorded change that is not news: an ignored field, or a
+ * history entry of a Tempo app. Cleans changes recorded by older versions.
+ */
+export function isNews(change: IssueChange): boolean {
+  return !(
+    IGNORED_FIELDS.has(change.field.toLowerCase()) ||
+    (change.id.startsWith('h:') && IGNORED_AUTHOR.test(change.author ?? ''))
+  );
+}
 
 /** Input of the change detection. */
 export interface ChangeInput {
@@ -109,17 +135,21 @@ function historyBetween(
 /** Changes from history entries, without ignored fields. */
 function historyChanges(entries: ChangeHistory[], myAccountId?: string): IssueChange[] {
   return entries.flatMap((history) =>
-    history.items
-      .filter((item) => !IGNORED_FIELDS.has(item.field.toLowerCase()))
-      .map((item, index) => ({
-        id: `h:${history.id}:${index}`,
-        at: toUtc(history.created),
-        ...(history.author ? { author: history.author } : {}),
-        ...(myAccountId && history.authorId === myAccountId ? { byMe: true } : {}),
-        field: item.field,
-        from: short(item.from),
-        to: short(item.to),
-      }))
+    IGNORED_AUTHOR.test(history.author ?? '')
+      ? []
+      : history.items
+          // Numbered without Rank only, as in older versions, so recorded IDs stay the same.
+          .filter((item) => item.field.toLowerCase() !== 'rank')
+          .map((item, index) => ({
+            id: `h:${history.id}:${index}`,
+            at: toUtc(history.created),
+            ...(history.author ? { author: history.author } : {}),
+            ...(myAccountId && history.authorId === myAccountId ? { byMe: true } : {}),
+            field: item.field,
+            from: short(item.from),
+            to: short(item.to),
+          }))
+          .filter((change) => !IGNORED_FIELDS.has(change.field.toLowerCase()))
   );
 }
 
@@ -219,7 +249,9 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
     const fromHistory = historyChanges(entries, input.myAccountId);
     if (fromHistory.length) {
       add(issue.id, fromHistory);
-    } else if (fromSnapshot.length) {
+    } else if (entries.length === 0 && fromSnapshot.length) {
+      // Without history entries the snapshot shows what changed. Entries that
+      // were all ignored (for example a due date set by Tempo) are not news.
       add(issue.id, fromSnapshot);
     } else if (entries.length === 0) {
       // The update time moved, but the history has nothing: for example a comment.
@@ -227,7 +259,8 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
         { id: `o:${issue.id}:${at}`, at, field: 'Other change (for example a comment)' },
       ]);
     }
-    // Otherwise the history only has ignored fields, such as a Rank change.
+    // Otherwise the history only has ignored changes, such as Rank, logged
+    // work or Tempo updates.
   }
 
   for (const issueId of input.missing) {

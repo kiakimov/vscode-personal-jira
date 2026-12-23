@@ -19,7 +19,7 @@ import {
   unreadUpdateCount,
 } from '../../core/personal';
 import { SyncService } from '../../core/SyncService';
-import { JiraClient } from '../../jira/JiraClient';
+import { JiraClient, type ChangeHistory } from '../../jira/JiraClient';
 import type { IssueSnapshot } from '../../shared/types';
 import { describeChange, summarizeUpdate } from '../../shared/updates';
 import { ProfileStore } from '../../store/ProfileStore';
@@ -985,5 +985,202 @@ describe('involved issues in Notifications', () => {
     later('2026-12-21T12:00:00.000Z');
     await sync.refresh();
     expect(builder().updatedIds()).toEqual(['3']);
+  });
+});
+
+describe('changes that are not news', () => {
+  const base = { missing: [], newlyAssigned: [], now: '2026-12-23T10:00:00Z' };
+  const detect = (entries: ChangeHistory[]) =>
+    detectChanges({
+      ...base,
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ updated: '2026-12-21T12:00:00.000+0000' })],
+      histories: new Map([['1', entries]]),
+    });
+
+  it('ignores logged work and time tracking', () => {
+    expect(
+      detect([
+        {
+          id: 'w',
+          created: '2026-12-21T10:00:00.000+0000',
+          author: 'Ada Example',
+          items: [
+            { field: 'timespent', from: '3600', to: '7200' },
+            { field: 'timeestimate', from: '7200', to: '3600' },
+            { field: 'WorklogId', to: '10001' },
+          ],
+        },
+        {
+          id: 'e',
+          created: '2026-12-21T11:00:00.000+0000',
+          items: [{ field: 'timeoriginalestimate', from: '0', to: '28800' }],
+        },
+      ])
+    ).toEqual({});
+  });
+
+  it('R1: does not bring back a Tempo change through the snapshot difference', () => {
+    expect(
+      detectChanges({
+        ...base,
+        previous: { '1': snapshot() },
+        fresh: [snapshot({ dueDate: '2027-01-10', updated: '2026-12-21T12:00:00.000+0000' })],
+        histories: new Map([
+          [
+            '1',
+            [
+              {
+                id: 'p',
+                created: '2026-12-21T10:00:00.000+0000',
+                author: 'Tempo Planner',
+                items: [{ field: 'duedate', from: '', to: '2027-01-10' }],
+              },
+            ],
+          ],
+        ]),
+      })
+    ).toEqual({});
+  });
+
+  it('R2: ignores Tempo app names without a space', () => {
+    expect(
+      detect([
+        {
+          id: 't',
+          created: '2026-12-21T10:00:00.000+0000',
+          author: 'TempoPlanner',
+          items: [{ field: 'Team', from: 'A', to: 'B' }],
+        },
+      ])
+    ).toEqual({});
+  });
+
+  it('R3: keeps the change IDs of older versions', () => {
+    const changes = detect([
+      {
+        id: 'x',
+        created: '2026-12-21T10:00:00.000+0000',
+        items: [
+          { field: 'Rank', from: 'a', to: 'b' },
+          { field: 'timespent', from: '0', to: '3600' },
+          { field: 'status', from: 'To Do', to: 'Done' },
+        ],
+      },
+    ]);
+    expect(changes['1'].map((change) => change.id)).toEqual(['h:x:1']);
+  });
+
+  it('ignores updates of the Tempo apps', () => {
+    expect(
+      detect([
+        {
+          id: 't',
+          created: '2026-12-21T10:00:00.000+0000',
+          author: 'Tempo Timesheets',
+          items: [{ field: 'Account', from: 'A', to: 'B' }],
+        },
+      ])
+    ).toEqual({});
+  });
+
+  it('keeps the other changes of a mixed update', () => {
+    const changes = detect([
+      {
+        id: 'm',
+        created: '2026-12-21T10:00:00.000+0000',
+        author: 'Ada Example',
+        items: [
+          { field: 'timespent', from: '0', to: '3600' },
+          { field: 'status', from: 'To Do', to: 'In Progress' },
+        ],
+      },
+      {
+        id: 't',
+        created: '2026-12-21T11:00:00.000+0000',
+        author: 'Tempo Planner',
+        items: [{ field: 'Team', from: 'A', to: 'B' }],
+      },
+    ]);
+    expect(changes['1'].map(describeChange)).toEqual(['Status: To Do → In Progress']);
+  });
+
+  it('ignores logged work of a new Inbox issue', () => {
+    const changes = detectChanges({
+      ...base,
+      previous: {},
+      fresh: [
+        snapshot({
+          created: '2026-12-22T09:00:00.000+0000',
+          updated: '2026-12-22T10:00:00.000+0000',
+        }),
+      ],
+      newlyAssigned: ['1'],
+      newSince: '2026-12-22T08:00:00.000Z',
+      histories: new Map([
+        [
+          '1',
+          [
+            {
+              id: 'w',
+              created: '2026-12-22T10:00:00.000+0000',
+              items: [{ field: 'timespent', from: '0', to: '3600' }],
+            },
+          ],
+        ],
+      ]),
+    });
+    expect(changes['1'].map((change) => change.field)).toEqual(['Created']);
+  });
+});
+
+describe('cleanup of changes that are not news', () => {
+  it('drops logged work and Tempo updates recorded by older versions', () => {
+    const doc = migrate({
+      schemaVersion: 4,
+      updates: {
+        '1': {
+          issueId: '1',
+          lastChangedAt: '2026-12-21T11:00:00.000Z',
+          unread: true,
+          changes: [
+            { id: 'h:w:0', at: '2026-12-21T11:00:00.000Z', field: 'WorklogId', to: '188170' },
+          ],
+        },
+        '2': {
+          issueId: '2',
+          lastChangedAt: '2026-12-21T12:00:00.000Z',
+          unread: false,
+          changes: [
+            { id: 'h:s:0', at: '2026-12-21T10:00:00.000Z', field: 'status', from: 'A', to: 'B' },
+            {
+              id: 'h:t:0',
+              at: '2026-12-21T12:00:00.000Z',
+              field: 'Account',
+              author: 'Tempo Timesheets',
+            },
+          ],
+        },
+      },
+      watched: ['1', '2'],
+    });
+    expect(Object.keys(doc.updates)).toEqual(['2']);
+    expect(doc.updates['2']).toMatchObject({
+      lastChangedAt: '2026-12-21T10:00:00.000Z',
+      unread: false,
+      changes: [{ id: 'h:s:0' }],
+    });
+    // The issue stays watched, as after a dismissal.
+    expect(doc.watched).toEqual(['1', '2']);
+  });
+
+  it('does not record pending changes that are not news', () => {
+    const doc = emptyDoc();
+    recordUpdates(doc, {
+      '1': [
+        { id: 'h:w:0', at: '2026-12-21T11:00:00.000Z', field: 'timespent', from: '0', to: '3600' },
+      ],
+    });
+    expect(doc.updates).toEqual({});
   });
 });

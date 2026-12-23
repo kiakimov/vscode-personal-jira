@@ -6,6 +6,7 @@
  * overwrite each other.
  */
 import { randomUUID } from 'node:crypto';
+import { isNews } from './changes';
 import {
   COLUMN_IDS,
   DEFAULT_COLUMNS,
@@ -510,7 +511,7 @@ export function recordUpdates(doc: PersonalDoc, changes: Record<string, IssueCha
     const current = doc.updates[issueId];
     const known = new Set(current?.changes.map((change) => change.id));
     const fresh: IssueChange[] = [];
-    for (const change of incoming) {
+    for (const change of incoming.filter(isNews)) {
       if (!known.has(change.id)) {
         known.add(change.id);
         fresh.push(change);
@@ -772,9 +773,27 @@ export function migrate(raw: unknown): PersonalDoc {
         ])
     ),
     updates: Object.fromEntries(
-      Object.entries(value.updates && typeof value.updates === 'object' ? value.updates : {}).map(
-        ([id, update]) => [id, { ...update, unread: update.unread !== false }]
-      )
+      Object.entries(
+        value.updates && typeof value.updates === 'object' ? value.updates : {}
+      ).flatMap(([id, update]): Array<[string, IssueUpdate]> => {
+        // Older versions recorded logged work and Tempo updates; they are not news.
+        // An entry that had only such changes is removed.
+        const changes = (update.changes ?? []).filter(isNews);
+        if (update.changes?.length && changes.length === 0) {
+          return [];
+        }
+        return [
+          [
+            id,
+            {
+              ...update,
+              changes,
+              lastChangedAt: changes.at(-1)?.at ?? update.lastChangedAt,
+              unread: update.unread !== false,
+            },
+          ],
+        ];
+      })
     ),
     watched: [
       ...new Set([
