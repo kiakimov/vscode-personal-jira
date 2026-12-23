@@ -18,7 +18,7 @@ This project uses Backlog.md for tasks (plans, acceptance criteria, Q&A), drafts
 
 **Default: 1 PR = 1 task.** Mid-PR scope growth (reviewer feedback, edge cases, follow-on polish, small bugfixes) belongs in the task already in flight — re-open it via `bun run backlog task edit` if it's Done, append ACs for the new scope, keep shipping under the same ID. Larger scope changes might need a separate additional PR and task.
 
-## Project: vscode-backlog-md
+## Project: vscode-personal-jira
 
 VS Code extension providing a beautiful UI for browsing and managing Backlog.md tasks.
 
@@ -214,11 +214,9 @@ All providers use `BacklogParser` as their data source (already mtime-cached). R
 
 ### Upstream Backlog.md Reference
 
-The extension supports **v1.57.4 and v2.0.5** through native file access. This repository’s
-`backlog/` uses the pinned **2.0.5** CLI. Keep the 1.x fixtures intact. Only run the 2.x
-CLI against disposable copies of old data because even `task list` can migrate files.
-See the [compatibility guide](docs/backlog-2-compatibility.md) for the verification steps
-and the [upgrade instructions](README.md#upgrading-a-1x-project-by-choice) for users.
+The extension supports **v1.57.4 and v2.0.5** through native file access. Keep the 1.x
+fixtures intact. Only run the 2.x CLI against disposable copies of old data because even
+`task list` can migrate files.
 
 Upstream source: **https://github.com/MrLesk/Backlog.md**.
 

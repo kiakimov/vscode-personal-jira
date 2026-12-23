@@ -1,18 +1,18 @@
 {
-  "name": "vscode-backlog-md",
+  "name": "vscode-personal-jira",
   "displayName": "Backlog.md",
   "description": "Built-in views for browsing and managing Backlog.md tasks",
   "version": "0.4.0",
-  "publisher": "ysamlan",
+  "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ysamlan/vscode-backlog-md"
+    "url": "https://github.com/kiakimov/vscode-personal-jira"
   },
-  "homepage": "https://github.com/ysamlan/vscode-backlog-md#readme",
+  "homepage": "https://github.com/kiakimov/vscode-personal-jira#readme",
   "bugs": {
-    "url": "https://github.com/ysamlan/vscode-backlog-md/issues"
+    "url": "https://github.com/kiakimov/vscode-personal-jira/issues"
   },
   "keywords": [
     "backlog",

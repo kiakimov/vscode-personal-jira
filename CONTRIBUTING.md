@@ -15,8 +15,8 @@ The project includes a `mise.toml` file that pins the correct Node.js and Bun ve
 
 ```bash
 # Clone the repository
-git clone https://github.com/ysamlan/vscode-backlog-md.git
-cd vscode-backlog-md
+git clone https://github.com/kiakimov/vscode-personal-jira.git
+cd vscode-personal-jira
 
 # Install tools via mise (Node.js + Bun)
 mise install
@@ -98,27 +98,10 @@ npx -y @sveltejs/mcp svelte-autofixer ./src/webview/components/shared/FeedbackMa
 npx -y @sveltejs/mcp svelte-autofixer ./src/webview/stores/vscode.svelte.ts
 ```
 
-### Working on the project backlog
-
-Run `bun install --frozen-lockfile` and use `bun run backlog` from the repository root.
-It runs the pinned Backlog.md CLI even if your shell has another version installed.
-The CLI is a development dependency and is excluded from the extension package.
-
-```bash
-bun run backlog --version
-bun run backlog agent-instructions
-bun run backlog task list
-bun run backlog doctor
-```
-
-This repository uses Backlog.md 2.x. Use **`bun run backlog` for all edits** to
-its backlog until the extension supports 2.x writes. The 1.x writer can lose
-questions when replacing a description and leave workflow history out of date.
+### Backlog.md compatibility fixtures
 
 The 2.x CLI can upgrade older backlogs on first use.
 Keep compatibility fixtures in their original format and run migration tests on copies.
-See the [extension compatibility plan](docs/backlog-2-compatibility.md) for the differences
-between 1.x and 2.x and the corresponding tasks.
 
 ### Installing from source into your main VS Code
 
@@ -132,13 +115,12 @@ bun run build
 bun run package
 
 # Install the freshly built .vsix, replacing any existing version
-code --install-extension "$(pwd)/vscode-backlog-md-$(node -p "require('./package.json').version").vsix" --force
+code --install-extension "$(pwd)/vscode-personal-jira-$(node -p "require('./package.json').version").vsix" --force
 ```
 
 After installing, reload any open VS Code windows
 (`Developer: Reload Window`) so the new extension is picked up. Uninstall
-with `code --uninstall-extension ysamlan.vscode-backlog-md` to revert to the
-Marketplace version.
+with `code --uninstall-extension kiakimov.vscode-personal-jira`.
 
 ## Visual proof for your PR
 
@@ -259,9 +241,7 @@ Short description of what was done
 - Reference task ID if applicable
 ```
 
-## Backlog Tasks
-
-This project uses [Backlog.md](https://github.com/backlog-md/backlog) for task management. Check the `backlog/tasks/` folder to see current work items and pick up unassigned tasks.
+## Demo Workspaces
 
 ### Cross-Branch Demo Workspace
 
@@ -336,13 +316,13 @@ Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/
 3. Packages the `.vsix` via `bun run package`.
 4. Extracts the matching section from `CHANGELOG.md` as release notes.
 5. Creates the GitHub release **with the `.vsix` attached in the same API call** (`gh release create TAG --notes-file ... *.vsix`). This avoids GitHub's immutable-release restriction that blocks `gh release upload` after the fact.
-6. Publishes to the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ysamlan.vscode-backlog-md) and [Open VSX](https://open-vsx.org/extension/ysamlan/vscode-backlog-md).
+6. Publishes to the VS Code Marketplace and Open VSX.
 
 If the workflow fails partway (e.g. Marketplace is down), fix the cause, delete the tag + GitHub release, and re-run `bun run release` — don't try to patch a half-shipped release manually.
 
 ## Getting Help
 
-- Check existing [issues](https://github.com/ysamlan/vscode-backlog-md/issues)
+- Check existing [issues](https://github.com/kiakimov/vscode-personal-jira/issues)
 - Read the [VS Code Extension API docs](https://code.visualstudio.com/api)
 - Open a new issue for bugs or feature requests
 

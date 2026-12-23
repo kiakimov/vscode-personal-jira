@@ -2,7 +2,7 @@
 
 ## Summary
 
-This document captures our investigation into e2e testing approaches for the vscode-backlog-md extension, what we tried with wdio-vscode-service, and the decision to switch to vscode-extension-tester.
+This document captures our investigation into e2e testing approaches for this extension, what we tried with wdio-vscode-service, and the decision to switch to vscode-extension-tester.
 
 ## What We Tried: wdio-vscode-service
 

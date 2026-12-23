@@ -4,7 +4,7 @@ description: Produce verifiable visual/behavioral proof-of-work for changes to t
 allowed-tools: Bash(bun:*), Bash(uvx:*), Bash(agent-browser:*), Bash(xvfb-run:*), Bash(git:*), Bash(mkdir:*), Read, Write, Edit
 ---
 
-# Visual Proof (vscode-backlog-md)
+# Visual Proof (vscode-personal-jira)
 
 Capture and document visual/behavioral changes with a verifiable showboat doc. Three paths, each with a clear "when":
 
@@ -167,7 +167,7 @@ uvx showboat note tmp/visual-proof.md "Kanban view — before the change."
 
 # Add verifiable command output (test results, file contents, diff)
 uvx showboat exec tmp/visual-proof.md bash 'bun run test 2>&1 | tail -10'
-uvx showboat exec tmp/visual-proof.md bash 'cat backlog/tasks/task-1\ -\ *.md'
+uvx showboat exec tmp/visual-proof.md bash 'cat src/test/e2e/fixtures/test-workspace/backlog/tasks/task-1\ -\ *.md'
 uvx showboat exec tmp/visual-proof.md bash 'git diff --stat main..HEAD'
 
 # Mistake? Remove the last entry and redo
@@ -206,24 +206,6 @@ uvx showboat note tmp/comparison.md "After: block arrays, minute-precision times
 - Docs: `tmp/visual-proof.md`, `tmp/demo.md`, `tmp/comparison.md`
 
 All of `tmp/` is already gitignored (see `.gitignore` line 11). Proof docs are transient artifacts — link them in PR descriptions rather than committing them.
-
-## Example: file-format proof (no browser)
-
-For changes that have no visible UI but do have verifiable file output (e.g., the serializer rewrite in PR #15), skip both capture methods and use pure `showboat exec`:
-
-```bash
-uvx showboat init tmp/pr15-proof.md "PR #15: canonical frontmatter serializer"
-uvx showboat note tmp/pr15-proof.md "Demonstrates byte-for-byte match with upstream Backlog.md after a no-op task edit."
-
-uvx showboat exec tmp/pr15-proof.md bash 'git show main:backlog/tasks/task-1*.md | head -20'
-uvx showboat note tmp/pr15-proof.md "Before: inline arrays, date-only updated_date."
-
-# perform a no-op update via the extension or MCP...
-uvx showboat exec tmp/pr15-proof.md bash 'cat backlog/tasks/task-1*.md | head -20'
-uvx showboat note tmp/pr15-proof.md "After: block arrays, quoted dates with HH:MM — matches upstream serializeTask output."
-
-uvx showboat exec tmp/pr15-proof.md bash 'diff <(git show main:backlog/tasks/task-1*.md) backlog/tasks/task-1*.md || true'
-```
 
 ## Troubleshooting
 

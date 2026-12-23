@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "vscode-backlog-md",
+      "name": "vscode-personal-jira",
       "dependencies": {
         "github-slugger": "^2.0.0",
         "gray-matter": "^4.0.3",
