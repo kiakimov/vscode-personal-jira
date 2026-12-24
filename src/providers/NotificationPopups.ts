@@ -70,8 +70,8 @@ export class NotificationPopups {
     const author = who ? ` (${who})` : '';
     const text =
       fresh.length === 1 && newest
-        ? `Jira: ${issue.key} — ${describeChange(newest)}${author}`
-        : `Jira: ${fresh.length} new notifications`;
+        ? `Personal Jira: ${issue.key} — ${describeChange(newest)}${author}`
+        : `Personal Jira: ${fresh.length} new notifications`;
     const generation = app.generation;
     void this.host.show(text, 'Open').then((choice) => {
       // The answer may come after an account switch or after Notifications were turned off.

@@ -1,4 +1,4 @@
-# Contributing to Jira Personal
+# Contributing to Personal Jira
 
 ## Development setup
 

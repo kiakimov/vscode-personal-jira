@@ -1,8 +1,8 @@
 {
   "name": "vscode-personal-jira",
-  "displayName": "Jira Personal",
+  "displayName": "Personal Jira",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -39,7 +39,7 @@
       "activitybar": [
         {
           "id": "jiraPersonal",
-          "title": "Jira Personal",
+          "title": "Personal Jira",
           "icon": "images/jira-personal.svg"
         }
       ]
@@ -48,7 +48,7 @@
       "jiraPersonal": [
         {
           "id": "jiraPersonal.navigation",
-          "name": "Jira Personal",
+          "name": "Personal Jira",
           "icon": "images/jira-personal.svg"
         }
       ]
@@ -64,173 +64,173 @@
       {
         "command": "jiraPersonal.signIn",
         "title": "Sign In to Jira",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(sign-in)"
       },
       {
         "command": "jiraPersonal.signOut",
         "title": "Sign Out",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(sign-out)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.refresh",
         "title": "Refresh Jira Data",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(refresh)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.undo",
         "title": "Undo Last Placement Change",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(discard)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.open",
         "title": "Open Editor Tab",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(window)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.openCollection",
         "title": "Open Collection",
-        "category": "Jira Personal"
+        "category": "Personal Jira"
       },
       {
         "command": "jiraPersonal.search",
         "title": "Search Jira",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(search)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.newFolder",
         "title": "New Folder",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(new-folder)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.newList",
         "title": "New List",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(add)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.newSmartList",
         "title": "New Smart List",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(filter)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.rename",
         "title": "Rename",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(edit)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.delete",
         "title": "Delete",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(trash)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.moveContainerTo",
         "title": "Move to Folder…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.moveUp",
         "title": "Move Up",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(arrow-up)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.moveDown",
         "title": "Move Down",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(arrow-down)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.editSmartList",
         "title": "Edit Smart List…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(settings-edit)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.addIssue",
         "title": "Add Issue by Key or Link…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(add)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.removeFromList",
         "title": "Remove from This List",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(close)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.moveIssueTo",
         "title": "Move to…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.addIssueAlsoTo",
         "title": "Add Also to…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.setPersonalPriority",
         "title": "Set Personal Priority…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.toggleFavorite",
         "title": "Toggle Favorite",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(star-empty)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.openInJira",
         "title": "Open in Jira",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(link-external)",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.setAssignedJql",
         "title": "Change \"Assigned to Me\" JQL…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "enablement": "jiraPersonal.signedIn"
       },
       {
         "command": "jiraPersonal.showStorage",
         "title": "Show Personal Data Location",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "icon": "$(folder-opened)"
       },
       {
         "command": "jiraPersonal.setInvolvedJql",
         "title": "Change Involved Issues JQL (Notifications)…",
-        "category": "Jira Personal",
+        "category": "Personal Jira",
         "enablement": "jiraPersonal.signedIn"
       }
     ],
@@ -440,7 +440,7 @@
       ]
     },
     "configuration": {
-      "title": "Jira Personal",
+      "title": "Personal Jira",
       "properties": {
         "jiraPersonal.refreshIntervalMinutes": {
           "type": "number",
@@ -448,7 +448,7 @@
           "minimum": 0,
           "maximum": 1440,
           "scope": "machine",
-          "description": "Refresh Jira data every N minutes while a Jira Personal view is visible, or always while Notifications are on. All windows on this host share one refresh per interval. 0 turns the timer off."
+          "description": "Refresh Jira data every N minutes while a Personal Jira view is visible, or always while Notifications are on. All windows on this host share one refresh per interval. 0 turns the timer off."
         },
         "jiraPersonal.maxIssuesPerQuery": {
           "type": "number",
@@ -463,7 +463,7 @@
           "default": true,
           "scope": "machine",
           "order": 10,
-          "description": "Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in. Off: no change detection, no history requests, no badge. Collected notifications are kept. While on, Jira is refreshed in the background even when no Jira Personal view is open."
+          "description": "Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in. Off: no change detection, no history requests, no badge. Collected notifications are kept. While on, Jira is refreshed in the background even when no Personal Jira view is open."
         },
         "jiraPersonal.notifications.showPopups": {
           "type": "boolean",

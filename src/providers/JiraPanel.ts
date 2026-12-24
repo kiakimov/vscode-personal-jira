@@ -123,7 +123,7 @@ export class JiraPanel implements vscode.Disposable {
   private create(preserveFocus: boolean): void {
     const panel = vscode.window.createWebviewPanel(
       'jiraPersonal.panel',
-      'Jira Personal',
+      'Personal Jira',
       { viewColumn: vscode.ViewColumn.Active, preserveFocus },
       {
         enableScripts: true,
@@ -157,7 +157,7 @@ export class JiraPanel implements vscode.Disposable {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource}; font-src ${webview.cspSource};">
   <link href="${asset('styles.css')}" rel="stylesheet">
   <link href="${asset('jira.css')}" rel="stylesheet">
-  <title>Jira Personal</title>
+  <title>Personal Jira</title>
 </head>
 <body class="jira-page" data-profile="${this.app.profileKey ?? 'signed-out'}">
   <div id="app"></div>
@@ -195,7 +195,7 @@ export class JiraPanel implements vscode.Disposable {
       this.postCollection();
       return;
     }
-    this.panel.title = data ? `Jira: ${data.title}` : 'Jira Personal';
+    this.panel.title = data ? `Personal Jira: ${data.title}` : 'Personal Jira';
     let searchBoard: Pick<NonNullable<typeof data>, 'board' | 'boardRows'> | undefined;
     if (this.collectionId === 'search' && builder && data) {
       this.search = { ...this.search, rows: this.searchIds.map((id) => builder.row(id)) };
@@ -210,7 +210,7 @@ export class JiraPanel implements vscode.Disposable {
           ? { ...data, ...searchBoard }
           : {
               id: this.collectionId,
-              title: 'Jira Personal',
+              title: 'Personal Jira',
               kind: 'inbox',
               manualOrder: false,
               acceptsDrops: false,

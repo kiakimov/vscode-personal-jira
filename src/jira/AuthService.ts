@@ -133,7 +133,7 @@ export class AuthService {
   async signIn(): Promise<Session | undefined> {
     const previous = await this.connection();
     const siteInput = await vscode.window.showInputBox({
-      title: 'Jira Personal: Sign in (1/3)',
+      title: 'Personal Jira: Sign in (1/3)',
       prompt: 'Jira Cloud site URL',
       placeHolder: 'https://your-company.atlassian.net',
       value: previous?.siteUrl,
@@ -148,7 +148,7 @@ export class AuthService {
       return undefined;
     }
     const email = await vscode.window.showInputBox({
-      title: 'Jira Personal: Sign in (2/3)',
+      title: 'Personal Jira: Sign in (2/3)',
       prompt: 'Atlassian account email',
       value: previous?.siteUrl === siteUrl ? previous.email : undefined,
       ignoreFocusOut: true,
@@ -159,7 +159,7 @@ export class AuthService {
       return undefined;
     }
     const token = await vscode.window.showInputBox({
-      title: 'Jira Personal: Sign in (3/3)',
+      title: 'Personal Jira: Sign in (3/3)',
       prompt:
         'Atlassian API token (id.atlassian.com → Security → API tokens). It is stored in the system keychain.',
       password: true,
@@ -175,7 +175,7 @@ export class AuthService {
     const user = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: 'Jira Personal: Checking the sign-in',
+        title: 'Personal Jira: Checking the sign-in',
       },
       () => client.myself()
     );

@@ -102,7 +102,7 @@
     <p class="loading" data-testid="app-loading">Loading…</p>
   {:else if !payload.signedIn}
     <div class="signin" data-testid="signin">
-      <h1>Jira Personal</h1>
+      <h1>Personal Jira</h1>
       <p>Sign in to see your Jira issues. Your lists, priorities and notes stay on this computer.</p>
       <button
         type="button"

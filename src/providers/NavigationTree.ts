@@ -268,7 +268,7 @@ export class NavigationTree
         : undefined;
     if (targetContainer?.kind === 'smart') {
       void vscode.window.showInformationMessage(
-        'Jira Personal: A smart list is defined by its filter. Issues cannot be placed in it manually.'
+        'Personal Jira: A smart list is defined by its filter. Issues cannot be placed in it manually.'
       );
       return;
     }

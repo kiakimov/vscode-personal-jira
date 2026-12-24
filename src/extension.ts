@@ -1,5 +1,5 @@
 /**
- * Jira Personal extension entry point.
+ * Personal Jira extension entry point.
  *
  * The extension reads Jira and stores personal organization data in the
  * extension's global storage of the host that runs it. It never writes to
@@ -240,7 +240,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     if (getContainer(doc, id).kind === 'smart') {
       void vscode.window.showInformationMessage(
-        'Jira Personal: Smart lists stay in the Smart lists section.'
+        'Personal Jira: Smart lists stay in the Smart lists section.'
       );
       return;
     }
@@ -352,8 +352,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (parsed.kind !== 'keys') {
       void vscode.window.showWarningMessage(
         parsed.kind === 'error'
-          ? `Jira Personal: ${parsed.message}`
-          : 'Jira Personal: Enter issue keys or a link. Use Search Jira for text and JQL.'
+          ? `Personal Jira: ${parsed.message}`
+          : 'Personal Jira: Enter issue keys or a link. Use Search Jira for text and JQL.'
       );
       return;
     }
@@ -370,7 +370,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const result = await sync.fetchIssues(parsed.keys);
       if (result.missing.length) {
         void vscode.window.showWarningMessage(
-          `Jira Personal: Not found or not accessible: ${result.missing.join(', ')}`
+          `Personal Jira: Not found or not accessible: ${result.missing.join(', ')}`
         );
       }
       const to = target;
@@ -379,7 +379,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     } catch (error) {
       void vscode.window.showWarningMessage(
-        `Jira Personal: ${error instanceof Error ? error.message : 'Loading failed.'}`
+        `Personal Jira: ${error instanceof Error ? error.message : 'Loading failed.'}`
       );
     }
   });
@@ -490,7 +490,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const directory = app.store?.directory ?? storageRoot;
     const remote = vscode.env.remoteName ? ` on the remote host (${vscode.env.remoteName})` : '';
     const choice = await vscode.window.showInformationMessage(
-      `Jira Personal data${remote}: ${directory}. Back up personal.json to keep your folders, lists and personal data.`,
+      `Personal Jira data${remote}: ${directory}. Back up personal.json to keep your folders, lists and personal data.`,
       'Copy path',
       ...(vscode.env.remoteName ? [] : ['Reveal'])
     );

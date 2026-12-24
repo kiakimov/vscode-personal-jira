@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Notifications: a stream of changes and new issues of your Inbox and of issues you are involved in (reporter, watcher), newest first, one entry per issue, until you dismiss it. Entries are unread until you open the issue, keep it selected alone for 2 seconds or mark them as read; Notifications has a colored label in the sidebar while it has entries; the activity bar badge counts unread entries; an optional VS Code pop-up announces new ones. The extension starts with VS Code. While Notifications are on, it refreshes Jira in the background, also with every view closed; otherwise only while a view is visible. Changed issues are marked in all views. Your own changes, logged work, time tracking, Rank and Tempo updates are ignored when the change history is available. Personal data moves to schema 4.
-- Jira Personal: organize Jira Cloud issues in personal folders, lists and smart lists.
+- Personal Jira: organize Jira Cloud issues in personal folders, lists and smart lists.
 - Inbox, Assigned to me, All my lists, Favorites and Search Jira (key, link, text or JQL).
 - Lists work as labels: list chips on every issue, list intersections with facets of the other lists, and adding an issue to a list by name from the issue details.
 - Personal priority P0–P3 shown next to the Jira priority. Important priorities, bugs, tasks and sub-tasks use theme colors; odd lines are a little darker; table lines have equal room above and below.
@@ -22,14 +22,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The sidebar view title is just "Jira Personal".
+- The extension is named "Personal Jira": the sidebar view title, editor tab titles (`Personal Jira: Inbox`), the command category, messages and pop-ups.
 - Settings `jiraPersonal.notifications.enabled` and `jiraPersonal.notifications.showPopups`.
 - Windows of one profile share automatic refreshes: the timer and the start-up refresh run in only one window per interval, so more windows do not send more Jira requests. Manual refreshes and JQL changes still refresh at once.
 - Open Jira and content links in the VS Code integrated browser as an editor tab without a split (VS Code places it, by default in the active editor group). Each issue and link gets its own tab; an issue page that is already open is shown in its tab, also after Jira moved it to /jira/browse/KEY.
 - Notifications read the latest comments of issues that changed without history entries or by an app: comments of others show as "Comment by Bob: …"; your own comments, and fields that an automation rule fills with a comment (such as "Last Comment"), are not news. Long field values show only the new value.
-- Showing the Jira Personal sidebar (for example with its activity bar icon) shows the editor tab: Notifications while there are unread entries, otherwise the open tab as it is, or Inbox. The focus stays in the sidebar; the sidebar restored at VS Code start opens nothing.
+- Showing the Personal Jira sidebar (for example with its activity bar icon) shows the editor tab: Notifications while there are unread entries, otherwise the open tab as it is, or Inbox. The focus stays in the sidebar; the sidebar restored at VS Code start opens nothing.
 - New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).
-- Start Jira Personal as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.
+- Start Personal Jira as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.
 
 ### Removed
 

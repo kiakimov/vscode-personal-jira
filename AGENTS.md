@@ -1,4 +1,4 @@
-# Jira Personal — agent guide
+# Personal Jira — agent guide
 
 VS Code extension that organizes Jira issues in personal folders and lists.
 Run `bun install --frozen-lockfile` before you work. Use `bun run <script>` for every task.

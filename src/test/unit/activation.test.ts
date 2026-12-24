@@ -189,7 +189,7 @@ describe('background refresh', () => {
     // A new tab keeps the focus in the sidebar.
     expect(tab.create).toHaveBeenCalledWith(
       'jiraPersonal.panel',
-      'Jira Personal',
+      'Personal Jira',
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
       expect.anything()
     );

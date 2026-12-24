@@ -215,12 +215,12 @@ export class JiraPersonal implements vscode.Disposable {
       if (session) {
         await this.openProfile(session, true);
         void vscode.window.showInformationMessage(
-          `Jira Personal: Signed in as ${session.connection.displayName}.`
+          `Personal Jira: Signed in as ${session.connection.displayName}.`
         );
       }
     } catch (error) {
       void vscode.window.showErrorMessage(
-        `Jira Personal: Sign-in failed. ${error instanceof Error ? error.message : ''}`
+        `Personal Jira: Sign-in failed. ${error instanceof Error ? error.message : ''}`
       );
     }
   }
@@ -242,7 +242,7 @@ export class JiraPersonal implements vscode.Disposable {
     this.signInPromptOpen = true;
     try {
       const choice = await vscode.window.showWarningMessage(
-        'Jira Personal: Jira rejected the saved credentials. Your lists are kept.',
+        'Personal Jira: Jira rejected the saved credentials. Your lists are kept.',
         'Sign in again'
       );
       if (choice === 'Sign in again') {
@@ -273,7 +273,7 @@ export class JiraPersonal implements vscode.Disposable {
     } catch (error) {
       if (notify && !(error instanceof JiraError && error.kind === 'auth')) {
         void vscode.window.showWarningMessage(
-          `Jira Personal: ${error instanceof Error ? error.message : 'Refresh failed.'}`
+          `Personal Jira: ${error instanceof Error ? error.message : 'Refresh failed.'}`
         );
       }
     }
@@ -291,7 +291,7 @@ export class JiraPersonal implements vscode.Disposable {
   ): Promise<R | undefined> {
     const store = this.storeValue;
     if (!store) {
-      void vscode.window.showWarningMessage('Jira Personal: Sign in first.');
+      void vscode.window.showWarningMessage('Personal Jira: Sign in first.');
       return undefined;
     }
     try {
@@ -309,7 +309,7 @@ export class JiraPersonal implements vscode.Disposable {
       return result.value;
     } catch (error) {
       void vscode.window.showWarningMessage(
-        `Jira Personal: ${error instanceof Error ? error.message : 'The change failed.'}`
+        `Personal Jira: ${error instanceof Error ? error.message : 'The change failed.'}`
       );
       // The webview may show the change already. Send the stored state again.
       this.fire();
@@ -329,10 +329,10 @@ export class JiraPersonal implements vscode.Disposable {
     }
     try {
       await store.personal.update((doc) => revertStep(doc, step));
-      void vscode.window.setStatusBarMessage(`Jira Personal: Undid "${step.label}"`, 3000);
+      void vscode.window.setStatusBarMessage(`Personal Jira: Undid "${step.label}"`, 3000);
     } catch (error) {
       void vscode.window.showWarningMessage(
-        `Jira Personal: ${error instanceof Error ? error.message : 'Undo failed.'}`
+        `Personal Jira: ${error instanceof Error ? error.message : 'Undo failed.'}`
       );
     } finally {
       if (this.undoStack.at(-1) === step) {

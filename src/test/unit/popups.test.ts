@@ -58,7 +58,7 @@ describe('NotificationPopups', () => {
     change('2', 'b', '2026-12-21T00:00:00Z');
     popups.update();
     popups.update();
-    expect(shown).toEqual(['Jira: 2 — Status: A → B (Ada)']);
+    expect(shown).toEqual(['Personal Jira: 2 — Status: A → B (Ada)']);
   });
 
   it('does not announce an entry marked unread again or a change while unfocused', () => {
@@ -86,7 +86,7 @@ describe('NotificationPopups', () => {
     change('2', 'b', '2026-12-21T00:00:00Z');
     change('3', 'c', '2026-12-21T00:00:00Z');
     popups.update();
-    expect(shown).toEqual(['Jira: 2 new notifications']);
+    expect(shown).toEqual(['Personal Jira: 2 new notifications']);
   });
 
   it('opens the issue only for the same account and while Notifications are on', async () => {
