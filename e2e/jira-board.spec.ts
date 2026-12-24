@@ -155,7 +155,9 @@ test('the board Columns button sits in the header while the board is grouped by 
   await expect(button).toBeVisible();
   await button.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('board-columns-popup')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Board columns' })).toBeVisible();
+  // Escape from inside the menu returns the focus to the button.
+  await page.getByTestId('board-columns-popup').getByRole('checkbox').first().focus();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('board-columns-popup')).toHaveCount(0);
   await expect(button).toBeFocused();

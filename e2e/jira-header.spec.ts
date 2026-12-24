@@ -174,7 +174,7 @@ test('the Columns menu stays inside a narrow window and scrolls', async ({ page 
   await openJira(page, listPayload());
   await page.getByTestId('columns-menu').focus();
   await page.keyboard.press('Enter');
-  const popup = page.getByTestId('columns-popup');
+  const popup = page.getByTestId('columns-menu-popup');
   const box = (await popup.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(360);
@@ -182,7 +182,56 @@ test('the Columns menu stays inside a narrow window and scrolls', async ({ page 
   const last = popup.locator('input[type="checkbox"]').last();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
+  await last.focus();
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);
   await expect(page.getByTestId('columns-menu')).toBeFocused();
+});
+
+test('a click outside closes the Columns menus of the table and the board', async ({ page }) => {
+  await openJira(page, listPayload());
+  await page.getByTestId('columns-menu').click();
+  await expect(page.getByTestId('columns-menu-popup')).toBeVisible();
+  await page.getByTestId('collection-title').click();
+  await expect(page.getByTestId('columns-menu-popup')).toHaveCount(0);
+
+  await page.getByTestId('view-board').click();
+  await page.getByTestId('board-columns').click();
+  await expect(page.getByTestId('board-columns-popup')).toBeVisible();
+  await page.getByTestId('collection-title').click();
+  await expect(page.getByTestId('board-columns-popup')).toHaveCount(0);
+});
+
+test('an open Columns menu is restored after a reload and closes for good', async ({ page }) => {
+  const payload = listPayload();
+  const state = {
+    ui: {
+      [payload.id]: {
+        selected: [],
+        focused: null,
+        detailId: null,
+        scrollTop: 0,
+        columnMenuOpen: true,
+        calendarMonth: '2026-03',
+      },
+    },
+  };
+  await openJira(page, payload, { state });
+  await expect(page.getByTestId('columns-menu-popup')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('columns-menu-popup')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __vscodeTestHelpers: {
+                getState: () => { ui: Record<string, { columnMenuOpen: boolean }> };
+              };
+            }
+          ).__vscodeTestHelpers.getState().ui
+      )
+    )
+    .toMatchObject({ [payload.id]: { columnMenuOpen: false } });
 });
