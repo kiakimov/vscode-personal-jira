@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  issueTypeTone,
-  jiraPriorityTone,
-  personalPriorityTone,
-  toneClass,
-} from '../../webview/lib/tones';
+import { issueTypeTone, jiraPriorityTone, toneClass } from '../../webview/lib/tones';
 
 describe('tones of priorities and issue types', () => {
   it('colors important Jira priorities but not low ones', () => {
@@ -18,16 +13,6 @@ describe('tones of priorities and issue types', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
-      undefined,
-    ]);
-  });
-
-  it('colors personal priorities except the lowest', () => {
-    expect((['P0', 'P1', 'P2', 'P3', undefined] as const).map(personalPriorityTone)).toEqual([
-      'critical',
-      'high',
-      'medium',
       undefined,
       undefined,
     ]);

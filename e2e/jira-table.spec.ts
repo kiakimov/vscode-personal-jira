@@ -257,8 +257,8 @@ test('important priorities and issue types are colored; odd lines are darker', a
   // ALPHA-1: Medium, P0, Task. The Low issue BETA-8 keeps the text color.
   await expect(page.getByTestId('jira-priority-ALPHA-1')).toHaveClass(/tone-medium/);
   await expect(page.getByTestId('jira-priority-BETA-8')).not.toHaveClass(/tone-/);
-  await expect(page.getByTestId('personal-ALPHA-1')).toHaveClass(/tone-critical/);
-  await expect(page.getByTestId('personal-BETA-8')).not.toHaveClass(/tone-/);
+  await expect(page.getByTestId('personal-ALPHA-1')).toHaveClass(/level-p0/);
+  await expect(page.getByTestId('personal-BETA-8')).toHaveClass(/empty/);
 
   const rows = page.locator('tbody tr');
   const background = (index: number) =>
@@ -289,7 +289,7 @@ test('R2, R8: tone colors in a row, plain on the selection, P3 and Task', async 
 
   await expect(page.getByTestId('type-ALPHA-1')).toHaveClass(/tone-task/);
   await expect(page.getByTestId('personal-BETA-8')).toHaveText('P3');
-  await expect(page.getByTestId('personal-BETA-8')).not.toHaveClass(/tone-/);
+  await expect(page.getByTestId('personal-BETA-8')).toHaveClass(/level-p3/);
   // A colored value differs from the row text; on a selected row it takes the selection color.
   expect(await color('jira-priority-ALPHA-1')).not.toBe(await rowColor('ALPHA-1'));
   expect(await color('type-ALPHA-1')).not.toBe(await rowColor('ALPHA-1'));
@@ -299,6 +299,57 @@ test('R2, R8: tone colors in a row, plain on the selection, P3 and Task', async 
   expect(await color('jira-priority-ALPHA-1')).toBe(await rowColor('ALPHA-1'));
   expect(await color('type-ALPHA-1')).toBe(await rowColor('ALPHA-1'));
 });
+
+for (const light of [false, true]) {
+  test(`personal priorities are outline badges in different colors (${light ? 'light' : 'dark'})`, async ({
+    page,
+  }) => {
+    const payload = listPayload();
+    payload.rows = payload.rows.map((row) =>
+      row.issue.key === 'BETA-8' ? { ...row, meta: { ...row.meta, personalPriority: 'P3' } } : row
+    );
+    await openJira(page, payload, { light });
+    const style = (key: string) =>
+      page.getByTestId(`personal-${key}`).evaluate((element) => {
+        const computed = getComputedStyle(element);
+        return {
+          background: computed.backgroundColor,
+          border: computed.borderTopColor,
+          borderWidth: computed.borderTopWidth,
+          color: computed.color,
+        };
+      });
+    // P0, P1, P2, P3 in this order.
+    const keys = ['ALPHA-1', 'ALPHA-2', 'BETA-7', 'BETA-8'];
+    const styles = await Promise.all(keys.map(style));
+
+    for (const item of styles) {
+      expect(item.background).toBe('rgba(0, 0, 0, 0)');
+      expect(item.borderWidth).toBe('1px');
+      expect(item.border).toBe(item.color);
+    }
+    const [p0, p1, p2, p3] = styles.map((item) => toRgb(item.color));
+    // P0 is red, P1 is orange, P2 is blue and P3 is gray.
+    expect(p0.r).toBeGreaterThan(2 * Math.max(p0.g, p0.b));
+    expect(p1.r).toBeGreaterThan(p1.g);
+    expect(p1.g).toBeGreaterThan(1.5 * p1.b);
+    expect(p2.b).toBeGreaterThan(Math.max(p2.r, p2.g));
+    expect(Math.max(p3.r, p3.g, p3.b) - Math.min(p3.r, p3.g, p3.b)).toBeLessThan(10);
+    if (light) {
+      // The small orange and blue text stays readable on a white background.
+      const white = { r: 255, g: 255, b: 255 };
+      expect(contrast(p1, white)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(p2, white)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // On a selected row the badge takes the selection text color.
+    await page.getByTestId('row-ALPHA-1').click();
+    const rowColor = await page
+      .getByTestId('row-ALPHA-1')
+      .evaluate((element) => getComputedStyle(element).color);
+    expect((await style('ALPHA-1')).color).toBe(rowColor);
+  });
+}
 
 test('without the selection bar the context menu has the actions', async ({ page }) => {
   await openJira(page, listPayload({ selectionToolbar: false }));
@@ -322,3 +373,27 @@ test('a long menu near the bottom stays inside the window and scrolls', async ({
   await page.getByTestId('menu-clear-selection').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('menu-clear-selection')).toBeInViewport();
 });
+
+/** A computed CSS color ("rgb(...)" or "color(srgb ...)") as 0–255 channels. */
+function toRgb(color: string): { r: number; g: number; b: number } {
+  const values = (color.match(/[\d.]+/g) ?? []).map(Number);
+  const scale = color.startsWith('color(') ? 255 : 1;
+  const [r, g, b] = values.slice(0, 3).map((value) => value * scale);
+  return { r, g, b };
+}
+
+/** WCAG contrast ratio of two colors. */
+function contrast(
+  first: { r: number; g: number; b: number },
+  second: { r: number; g: number; b: number }
+): number {
+  const luminance = ({ r, g, b }: { r: number; g: number; b: number }) => {
+    const [red, green, blue] = [r, g, b].map((channel) => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}

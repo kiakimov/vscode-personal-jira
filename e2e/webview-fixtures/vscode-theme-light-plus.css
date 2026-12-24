@@ -42,6 +42,9 @@
   --vscode-inputValidation-infoBorder: #007acc;
   --vscode-testing-iconPassed: #388a34;
   --vscode-charts-green: #388a34;
+  --vscode-charts-red: #e51400;
+  --vscode-charts-orange: #d18616;
+  --vscode-charts-blue: #1a85ff;
   --vscode-terminal-ansiGreen: #14ce14;
   --vscode-textLink-foreground: #006ab1;
   --vscode-textLink-activeForeground: #006ab1;

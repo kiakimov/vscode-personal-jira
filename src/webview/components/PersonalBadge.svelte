@@ -5,7 +5,6 @@
 <script lang="ts">
   import { PERSONAL_PRIORITIES, type PersonalPriority } from '../../shared/types';
   import { PERSONAL_PRIORITY_HINT } from '../lib/format';
-  import { personalPriorityTone, toneClass } from '../lib/tones';
 
   let {
     priority,
@@ -19,8 +18,6 @@
     onchange?: (priority: PersonalPriority | null) => void;
   } = $props();
 
-  const tone = $derived(personalPriorityTone(priority));
-
   function change(event: Event) {
     const value = (event.currentTarget as HTMLSelectElement).value;
     onchange?.(value ? (value as PersonalPriority) : null);
@@ -29,9 +26,7 @@
 
 <span class="badge-wrap" class:editable title={PERSONAL_PRIORITY_HINT}>
   <span
-    class="badge {toneClass(tone)}"
-    class:empty={!priority}
-    class:toned={Boolean(tone)}
+    class="badge {priority ? `level-${priority.toLowerCase()}` : 'empty'}"
     data-testid={testId}>{priority ?? '—'}</span
   >
   {#if editable}
@@ -59,31 +54,56 @@
     align-items: center;
   }
 
+  /* An outline badge: the frame and the text have the color of the level. */
   .badge {
+    --level-color: var(--vscode-descriptionForeground);
     display: inline-block;
     min-width: 2.2em;
     padding: 0 4px;
-    border: 1px solid var(--vscode-badge-background, var(--vscode-contrastBorder, currentColor));
+    border: 1px solid var(--level-color);
     border-radius: 3px;
-    background: var(--vscode-badge-background);
-    color: var(--vscode-badge-foreground);
+    background: transparent;
+    color: var(--level-color);
     font-size: 11px;
-    font-weight: 600;
+    font-weight: normal;
     line-height: 16px;
     text-align: center;
   }
 
-  /* P0–P2: a frame in the tone; fill and text keep the theme badge colors. */
-  .badge.toned {
-    border-color: var(--tone);
-    box-shadow: inset 0 0 0 1px var(--tone);
+  /*
+   * Different hues, so the levels are easy to tell apart in all themes. Orange and
+   * blue are mixed with the text color, so the small text stays readable on light
+   * backgrounds.
+   */
+  .badge.level-p0 {
+    --level-color: var(--vscode-charts-red, var(--vscode-errorForeground));
+    font-weight: 600;
+  }
+
+  .badge.level-p1 {
+    --level-color: color-mix(
+      in srgb,
+      var(--vscode-charts-orange, var(--vscode-editorWarning-foreground)) 65%,
+      var(--vscode-editor-foreground)
+    );
+  }
+
+  .badge.level-p2 {
+    --level-color: color-mix(
+      in srgb,
+      var(--vscode-charts-blue, var(--vscode-textLink-foreground)) 65%,
+      var(--vscode-editor-foreground)
+    );
+  }
+
+  /* Level colors can be unreadable on the selection background. */
+  :global(.selected) .badge:not(.empty) {
+    --level-color: currentColor;
   }
 
   .badge.empty {
-    background: transparent;
     color: var(--vscode-descriptionForeground);
     border-color: var(--vscode-widget-border, var(--vscode-descriptionForeground));
-    font-weight: normal;
   }
 
   .editable .badge {
