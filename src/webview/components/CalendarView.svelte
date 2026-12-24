@@ -13,7 +13,15 @@
 
   const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+  /** Smallest width of an unscheduled tile, in pixels. */
+  const TILE_MIN_WIDTH = 200;
+  /** Gap between unscheduled tiles, in pixels (see .tiles). */
+  const TILE_GAP = 4;
+  /** Smallest height of the unscheduled strip, in pixels. */
+  const STRIP_MIN_HEIGHT = 40;
+
   let dragId = $state<string | null>(null);
+  let tilesWidth = $state(0);
   let dropDay = $state<string | null>(null);
 
   const today = localDay(new Date());
@@ -56,6 +64,58 @@
       return true;
     });
   });
+
+  /** Tiles per line of the unscheduled strip. */
+  const tileColumns = $derived(
+    Math.max(1, Math.floor((tilesWidth + TILE_GAP) / (TILE_MIN_WIDTH + TILE_GAP)))
+  );
+
+  /** True for every other tile, like the squares of a chessboard. */
+  function darkTile(index: number): boolean {
+    return (Math.floor(index / tileColumns) + (index % tileColumns)) % 2 === 1;
+  }
+
+  let windowHeight = $state(window.innerHeight);
+  /** Largest strip height: 70% of the window, also after the window gets smaller. */
+  const stripMax = $derived(Math.max(STRIP_MIN_HEIGHT * 2, Math.round(windowHeight * 0.7)));
+  /** Height of the unscheduled strip, kept within the limits. */
+  const stripHeight = $derived(Math.min(stripMax, Math.max(STRIP_MIN_HEIGHT, app.unscheduledHeight)));
+
+  function setStripHeight(height: number) {
+    app.unscheduledHeight = Math.min(stripMax, Math.max(STRIP_MIN_HEIGHT, height));
+  }
+
+  function startResize(event: PointerEvent) {
+    event.preventDefault();
+    const handle = event.currentTarget as HTMLElement;
+    const pointerId = event.pointerId;
+    const startY = event.clientY;
+    const startHeight = stripHeight;
+    handle.setPointerCapture(pointerId);
+    const move = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId === pointerId) {
+        setStripHeight(startHeight + moveEvent.clientY - startY);
+      }
+    };
+    // The capture ends on pointerup, pointercancel and any other loss.
+    const end = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId === pointerId) {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('lostpointercapture', end);
+      }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', end);
+  }
+
+  /** Keyboard alternative to dragging the splitter. */
+  function splitterKeydown(event: KeyboardEvent) {
+    const step = { ArrowUp: -16, ArrowDown: 16 }[event.key];
+    if (step) {
+      event.preventDefault();
+      setStripHeight(stripHeight + step);
+    }
+  }
 
   function shiftMonth(delta: number) {
     const [year, monthNumber] = month.split('-').map(Number);
@@ -107,8 +167,27 @@
     app.focused = id;
   }
 
+  /**
+   * Opens the issue actions menu, the same as in the list and the board. On a
+   * selected issue it acts on the whole selection (kept from another view).
+   */
+  function openMenu(el: HTMLElement, x: number, y: number, id: string) {
+    if (!app.selectedSet.has(id)) {
+      select(id);
+    }
+    const issueIds = app.selected.filter((selected) => app.rowById.has(selected));
+    app.menu = { x, y, issueIds, returnFocus: el };
+  }
+
   function itemKeydown(event: KeyboardEvent, row: IssueRow) {
     const id = row.issue.id;
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      event.preventDefault();
+      const el = event.currentTarget as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      openMenu(el, rect.left + 16, rect.bottom, id);
+      return;
+    }
     if (event.key === 'Enter') {
       event.preventDefault();
       select(id);
@@ -136,9 +215,12 @@
   }
 </script>
 
-{#snippet item(row: IssueRow, where: 'day' | 'unscheduled')}
+<svelte:window bind:innerHeight={windowHeight} />
+
+{#snippet item(row: IssueRow, where: 'day' | 'unscheduled', dark = false)}
   <div
     class="item personal"
+    class:dark
     class:selected={app.selectedSet.has(row.issue.id)}
     role="button"
     tabindex="0"
@@ -152,9 +234,15 @@
       select(row.issue.id);
     }}
     ondblclick={() => app.toggleDetails(row.issue.id)}
+    oncontextmenu={(event) => {
+      event.preventDefault();
+      openMenu(event.currentTarget as HTMLElement, event.clientX, event.clientY, row.issue.id);
+    }}
     onkeydown={(event) => itemKeydown(event, row)}
   >
-    <PersonalBadge priority={row.meta.personalPriority} />
+    {#if row.meta.personalPriority}
+      <PersonalBadge priority={row.meta.personalPriority} />
+    {/if}
     <span class="key">{row.issue.key}</span>
     {#if row.update}
       <ChangeMarker update={row.update} issueKey={row.issue.key} />
@@ -202,14 +290,39 @@
   </span>
 </div>
 
-<div class="unscheduled" aria-label="Unscheduled issues" role="group" data-testid="unscheduled-strip">
-  <span class="muted">Unscheduled — drag onto a day:</span>
-  {#each unscheduled as row (row.issue.id)}
-    {@render item(row, 'unscheduled')}
-  {:else}
-    <span class="muted">none</span>
-  {/each}
+<div
+  class="unscheduled"
+  style:height="{stripHeight}px"
+  aria-label="Unscheduled issues"
+  role="group"
+  data-testid="unscheduled-strip"
+>
+  <span class="muted">Unscheduled — drag onto a day:{unscheduled.length ? '' : ' none'}</span>
+  <div
+    class="tiles"
+    style:grid-template-columns="repeat({tileColumns}, minmax(0, 1fr))"
+    bind:clientWidth={tilesWidth}
+  >
+    {#each unscheduled as row, index (row.issue.id)}
+      {@render item(row, 'unscheduled', darkTile(index))}
+    {/each}
+  </div>
 </div>
+<!-- A focusable separator is a widget in ARIA; Svelte does not know that. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div
+  class="splitter"
+  role="separator"
+  tabindex="0"
+  aria-orientation="horizontal"
+  aria-label="Height of the unscheduled strip (Up and Down arrow keys)"
+  aria-valuemin={STRIP_MIN_HEIGHT}
+  aria-valuemax={stripMax}
+  aria-valuenow={stripHeight}
+  data-testid="unscheduled-splitter"
+  onpointerdown={startResize}
+  onkeydown={splitterKeydown}
+></div>
 
 <div class="grid" role="grid" aria-label={monthLabel}>
   <div class="week" role="row">
@@ -234,12 +347,13 @@
           ondrop={(event) => drop(event, day)}
         >
           <div class="date">{Number(day.slice(8))}</div>
-          {#each personal.get(day) ?? [] as row (row.issue.id)}
-            {@render item(row, 'day')}
+          {#each personal.get(day) ?? [] as row, index (row.issue.id)}
+            {@render item(row, 'day', index % 2 === 1)}
           {/each}
-          {#each jiraDue.get(day) ?? [] as row (row.issue.id)}
+          {#each jiraDue.get(day) ?? [] as row, index (row.issue.id)}
             <div
               class="item jira"
+              class:dark={((personal.get(day)?.length ?? 0) + index) % 2 === 1}
               title="Jira due date (team field, read-only)"
               data-testid="jira-due-{row.issue.key}"
             >
@@ -290,38 +404,54 @@
     font-size: 12px;
   }
 
+  /* Legend: small tiles in the style of each kind of item. */
   .sample {
-    padding: 0 4px;
+    padding: 0 6px;
     border-radius: 2px;
+    background: var(--tile-background);
   }
 
-  .sample.personal,
-  .item.personal {
-    border-left: 3px solid var(--vscode-focusBorder);
-  }
 
-  .sample.jira,
-  .item.jira {
-    border-left: 3px dashed var(--vscode-descriptionForeground);
-  }
 
   .muted {
     color: var(--vscode-descriptionForeground);
   }
 
+  /* The splitter below sets the height. */
   .unscheduled {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    max-height: 96px;
-    overflow: auto;
+    overflow-y: scroll;
     padding: 4px 12px;
-    border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
   }
 
+  .tiles {
+    display: grid;
+    gap: 4px;
+    margin-top: 2px;
+  }
+
+  /* Unscheduled tiles alternate like a chessboard. */
   .unscheduled .item {
-    max-width: 260px;
+    margin-top: 0;
+  }
+
+  .item.dark {
+    background: var(--tile-background-alt);
+  }
+
+  .item.selected {
+    background: var(--vscode-list-inactiveSelectionBackground);
+  }
+
+  .splitter {
+    height: 4px;
+    cursor: row-resize;
+    touch-action: none;
+    border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+  }
+
+  .splitter:hover,
+  .splitter:focus-visible {
+    background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
   }
 
   .grid {
@@ -375,8 +505,8 @@
     padding: 0 4px;
     font-size: 12px;
     line-height: 18px;
-    background: var(--vscode-editor-background);
-    border: 1px solid var(--vscode-widget-border, transparent);
+    /* No frame: two tile backgrounds that differ a little from the page (styles.css). */
+    background: var(--tile-background);
     border-radius: 2px;
     white-space: nowrap;
     overflow: hidden;
@@ -386,16 +516,19 @@
     cursor: grab;
   }
 
-  .item.selected {
-    background: var(--vscode-list-inactiveSelectionBackground);
-  }
 
   .item:focus {
     outline: 1px solid var(--vscode-focusBorder);
   }
 
+  /* Jira dates, also in the legend. A little closer to the text color for contrast on tiles. */
+  .sample.jira,
   .item.jira {
-    color: var(--vscode-descriptionForeground);
+    color: color-mix(
+      in srgb,
+      var(--vscode-descriptionForeground) 70%,
+      var(--vscode-editor-foreground)
+    );
     font-style: italic;
   }
 

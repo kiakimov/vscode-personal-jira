@@ -446,6 +446,8 @@ export interface CollectionPayload {
   siteUrl?: string;
   /** True when the user is signed in. */
   signedIn: boolean;
+  /** Whether the bar with actions for the selected issues is shown. */
+  selectionToolbar: boolean;
 }
 
 /** Inline content of a Jira rich text document, simplified for safe rendering. */

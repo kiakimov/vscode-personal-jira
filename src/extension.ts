@@ -45,6 +45,7 @@ function settings() {
     maxIssues: Math.min(5000, Math.max(50, config.get<number>('maxIssuesPerQuery', 1000))),
     updatesEnabled: config.get<boolean>('notifications.enabled', true),
     showPopups: config.get<boolean>('notifications.showPopups', true),
+    selectionToolbar: config.get<boolean>('showSelectionToolbar', false),
   };
 }
 

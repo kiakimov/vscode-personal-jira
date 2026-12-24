@@ -1,11 +1,13 @@
 <!--
-  Collection header: title, sync status, refresh, undo and the view switcher.
+  Collection header: title, sync status, refresh, undo, the list order and
+  columns of the table and the compact list, and the view switcher.
 -->
 <script lang="ts">
   import type { ViewMode } from '../../shared/types';
   import { app } from '../lib/app.svelte';
   import { formatTime, VIEW_LABELS } from '../lib/format';
   import { send } from '../lib/messages';
+  import ColumnMenu from './ColumnMenu.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   const VIEW_ICONS: Record<ViewMode, IconName> = {
@@ -74,6 +76,23 @@
       <Icon name="undo" />
       <span>Undo</span>
     </button>
+
+    {#if app.view.mode === 'table' || app.view.mode === 'compact'}
+      <!-- The compact list has no column headers, so this is its only way back from a column sort. -->
+      <button
+        type="button"
+        class="tool order"
+        aria-pressed={app.view.sort === null}
+        data-testid="my-order"
+        title="Show issues in your manual order"
+        onclick={() => app.setView({ sort: null })}
+      >
+        My order
+      </button>
+      {#if app.view.mode === 'table'}
+        <ColumnMenu />
+      {/if}
+    {/if}
 
     <div class="switcher" role="group" aria-label="View">
       {#each MODES as mode (mode)}
@@ -167,6 +186,13 @@
   .tool:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+
+  /* My order while it is the current order. */
+  .order[aria-pressed='true'] {
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    border-color: var(--vscode-widget-border, transparent);
   }
 
   .switcher .tool.active {

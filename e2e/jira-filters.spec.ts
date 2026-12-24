@@ -3,7 +3,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { listPayload, LIST_PAYMENTS } from './fixtures/jira-data';
-import { expectSent, host, openJira, sentOfType } from './fixtures/jira-page';
+import { expectSent, host, openJira, sentOfType, hideDone } from './fixtures/jira-page';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -40,12 +40,12 @@ test('values of one field combine with OR, fields combine with AND', async ({ pa
 test('hide done, personal priority and reset', async ({ page }) => {
   await openJira(page, listPayload());
 
-  await page.getByTestId('filter-hide-done').check();
+  await hideDone(page);
   expect(await visibleKeys(page)).toEqual(['ALPHA-1', 'ALPHA-2', 'BETA-7', 'BETA-8']);
 
   await pick(page, 'personal', 'No personal priority');
   expect(await visibleKeys(page)).toEqual(['BETA-8']);
-  await expect(page.getByTestId('filter-count')).toHaveText('Showing 1 of 5');
+  await expect(page.getByTestId('filter-count')).toHaveText('1 of 5');
 
   await page.getByTestId('filter-reset').click();
   expect(await visibleKeys(page)).toEqual(['ALPHA-1', 'ALPHA-2', 'ALPHA-3', 'BETA-7', 'BETA-8']);
@@ -65,7 +65,7 @@ test('text filter is debounced and keeps the manual order', async ({ page }) => 
 
 test('saves, applies and deletes named filters', async ({ page }) => {
   await openJira(page, listPayload());
-  await page.getByTestId('filter-hide-done').check();
+  await hideDone(page);
   await page.getByTestId('save-filter').click();
   await page.getByTestId('save-filter-name').fill('Open work');
   await page.getByTestId('save-filter-name').press('Enter');
@@ -81,7 +81,10 @@ test('saves, applies and deletes named filters', async ({ page }) => {
     .getByTestId('saved-filters-list')
     .getByRole('button', { name: 'Open work', exact: true })
     .click();
+  await expect(page.getByTestId('filter-status')).toHaveText('Status (−done)');
+  await page.getByTestId('filter-status').click();
   await expect(page.getByTestId('filter-hide-done')).toBeChecked();
+  await page.keyboard.press('Escape');
 
   await page.getByTestId('saved-filters').click();
   await page.getByLabel('Delete saved filters Open work').click();
@@ -173,4 +176,98 @@ test('checkboxes have clear names and active values stay in the menu', async ({ 
   await page.getByTestId('filter-status').click();
   await expect(options.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
   await expect(options.getByRole('checkbox', { name: 'Hide To Do', exact: true })).toBeChecked();
+});
+
+test('filters without a choice are hidden until one of their values is active', async ({
+  page,
+}) => {
+  // Every row has the type Task and the reporter Grace Sample.
+  await openJira(page, listPayload());
+  await expect(page.getByTestId('filter-status')).toBeVisible();
+  await expect(page.getByTestId('filter-type')).toHaveCount(0);
+  await expect(page.getByTestId('filter-reporter')).toHaveCount(0);
+
+  const payload = listPayload();
+  await host(page, {
+    type: 'collection',
+    payload: { ...payload, view: { ...payload.view, filters: { exclude: { types: ['Task'] } } } },
+  });
+  await expect(page.getByTestId('filter-type')).toBeVisible();
+  await expect(page.getByTestId('filter-reporter')).toHaveCount(0);
+});
+
+test('the sort and the count share one line', async ({ page }) => {
+  const payload = listPayload();
+  await openJira(page, {
+    ...payload,
+    view: { ...payload.view, sort: { column: 'jiraPriority', direction: 'asc' } },
+  });
+  await expect(page.getByTestId('filter-count')).toHaveText('Jira priority (asc)');
+  await hideDone(page);
+  await expect(page.getByTestId('filter-count')).toHaveText('Jira priority (asc), 4 of 5');
+  await page.getByTestId('my-order').click();
+  await expect(page.getByTestId('filter-count')).toHaveText('4 of 5');
+});
+
+test('clearing the last value of a filter without a choice keeps the keyboard focus', async ({
+  page,
+}) => {
+  const payload = listPayload();
+  await openJira(page, {
+    ...payload,
+    view: { ...payload.view, filters: { exclude: { types: ['Task'] } } },
+  });
+  await page.getByTestId('filter-type').click();
+  const hide = page.getByTestId('filter-type-options').getByRole('checkbox', { name: 'Hide Task' });
+  await hide.focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('filter-type')).toHaveCount(0);
+  await expect(page.getByTestId('filter-text')).toBeFocused();
+});
+
+test('filter buttons have no frame; an active one is bold', async ({ page }) => {
+  const payload = listPayload();
+  await openJira(page, { ...payload, view: { ...payload.view, filters: { statuses: ['Done'] } } });
+  const style = (testId: string) =>
+    page
+      .getByTestId(testId)
+      .evaluate((element) => [
+        getComputedStyle(element).borderTopColor,
+        getComputedStyle(element).fontWeight,
+      ]);
+  expect(await style('filter-project')).toEqual(['rgba(0, 0, 0, 0)', '400']);
+  expect(await style('filter-status')).toEqual(['rgba(0, 0, 0, 0)', '600']);
+});
+
+test('Hide all done statuses lives in the Status menu and Clear resets it', async ({ page }) => {
+  await openJira(page, listPayload());
+  await page.getByTestId('filter-status').click();
+  await page.getByTestId('filter-hide-done').check();
+  await expect(page.getByTestId('filter-status')).toHaveText('Status (−done)');
+  expect(await visibleKeys(page)).toEqual(['ALPHA-1', 'ALPHA-2', 'BETA-7', 'BETA-8']);
+  await page.getByTestId('filter-status-options').getByLabel('To Do', { exact: true }).check();
+  expect((await expectSent(page, 'setView')).patch).toEqual({
+    filters: { hideDone: true, statuses: ['To Do'] },
+  });
+
+  // Clear keeps the focus on the filter button, which stays.
+  await page.getByTestId('filter-status-options').getByRole('button', { name: 'Clear' }).focus();
+  await page.keyboard.press('Enter');
+  expect((await expectSent(page, 'setView')).patch).toEqual({ filters: {} });
+  await expect(page.getByTestId('filter-status')).toBeFocused();
+});
+
+test('Status stays while some issue is done, even with one status', async ({ page }) => {
+  const payload = listPayload();
+  const rows = payload.rows.map((row) => ({
+    ...row,
+    issue: { ...row.issue, status: 'Closed', statusCategory: 'done' as const },
+  }));
+  await openJira(page, { ...payload, rows });
+  await page.getByTestId('filter-status').focus();
+  await page.keyboard.press('Enter');
+  await page.getByTestId('filter-hide-done').focus();
+  await page.keyboard.press('Space');
+  expect((await expectSent(page, 'setView')).patch).toEqual({ filters: { hideDone: true } });
+  await expect(page.getByTestId('filter-status')).toHaveText('Status (−done)');
 });

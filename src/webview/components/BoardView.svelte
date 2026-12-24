@@ -147,13 +147,25 @@
       app.selected = [id];
       app.anchor = id;
     }
+    // The menu of a selected card acts on all selected cards, like the list.
+    const issueIds = app.selected.length > 1 ? selectedCards() : [id];
     app.menu = {
       x,
       y,
-      issueIds: [id],
-      fromContainerId: byLists && column.droppable ? column.id : undefined,
+      issueIds,
+      // Several cards can come from different lists; the host finds their sources.
+      fromContainerId: issueIds.length === 1 && byLists && column.droppable ? column.id : undefined,
       returnFocus: el,
     };
+  }
+
+  /** Selected issues in board order, then selected issues that have no card here. */
+  function selectedCards(): string[] {
+    const visible = [...new Set([...cards.values()].flat().map((row) => row.issue.id))].filter(
+      (id) => app.selectedSet.has(id)
+    );
+    const rest = app.selected.filter((id) => !visible.includes(id) && app.rowById.has(id));
+    return [...visible, ...rest];
   }
 
   function cardKeydown(event: KeyboardEvent, row: IssueRow, column: BoardColumn) {

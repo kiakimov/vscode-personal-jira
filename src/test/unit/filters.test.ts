@@ -77,6 +77,16 @@ describe('filters', () => {
     ).toEqual(['A-1', 'B-1', 'A-2']);
   });
 
+  it('offers the personal priorities of the rows in level order', () => {
+    expect(
+      filterOptions([
+        row('A-1', {}, { personalPriority: 'P2' }),
+        row('A-2', {}),
+        row('A-3', {}, { personalPriority: 'P0' }),
+      ]).personalPriorities
+    ).toEqual(['P0', 'P2', 'none']);
+  });
+
   it('offers the lists of the rows as filter options', () => {
     expect(filterOptions(rows).lists).toEqual([{ containerId: 'c', path: 'Work / Today' }]);
     expect(isEmptyFilter({ hideDone: false, lists: [] })).toBe(true);

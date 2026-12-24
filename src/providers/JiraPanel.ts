@@ -212,6 +212,7 @@ export class JiraPanel implements vscode.Disposable {
         canUndo: this.app.canUndo,
         siteUrl: session?.connection.siteUrl,
         signedIn: Boolean(session),
+        selectionToolbar: this.app.selectionToolbar,
       },
     });
   }

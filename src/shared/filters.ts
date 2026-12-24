@@ -302,6 +302,8 @@ export function sortRows(rows: IssueRow[], sort: SortState | null): IssueRow[] {
 
 /** Distinct values for filter menus. */
 export interface FilterOptions {
+  /** Personal priorities of the rows in level order; "none" for rows without one. */
+  personalPriorities: string[];
   projects: string[];
   types: string[];
   jiraPriorities: string[];
@@ -316,6 +318,7 @@ export interface FilterOptions {
 /** Collects distinct filter values from rows. */
 export function filterOptions(rows: IssueRow[]): FilterOptions {
   const lists = new Map<string, string>();
+  const personal = new Set<string>();
   const sets = {
     projects: new Set<string>(),
     types: new Set<string>(),
@@ -325,7 +328,8 @@ export function filterOptions(rows: IssueRow[]): FilterOptions {
     reporters: new Set<string>(),
     sprints: new Set<string>(),
   };
-  for (const { issue, placements } of rows) {
+  for (const { issue, meta, placements } of rows) {
+    personal.add(meta.personalPriority ?? 'none');
     if (issue.projectKey) {
       sets.projects.add(issue.projectKey);
     }
@@ -343,6 +347,7 @@ export function filterOptions(rows: IssueRow[]): FilterOptions {
   }
   const sorted = (set: Set<string>) => [...set].sort((a, b) => a.localeCompare(b));
   return {
+    personalPriorities: [...PERSONAL_PRIORITIES, 'none'].filter((value) => personal.has(value)),
     projects: sorted(sets.projects),
     types: sorted(sets.types),
     jiraPriorities: [...sets.jiraPriorities].sort(

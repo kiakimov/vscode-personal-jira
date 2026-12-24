@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Jira Personal: organize Jira Cloud issues in personal folders, lists and smart lists.
 - Inbox, Assigned to me, All my lists, Favorites and Search Jira (key, link, text or JQL).
 - Lists work as labels: list chips on every issue, list intersections with facets of the other lists, and adding an issue to a list by name from the issue details.
-- Personal priority P0–P3 shown next to the Jira priority. Important priorities, bugs, tasks and sub-tasks use theme colors; odd lines are a little darker.
+- Personal priority P0–P3 shown next to the Jira priority. Important priorities, bugs, tasks and sub-tasks use theme colors; odd lines are a little darker; table lines have equal room above and below.
+- Filters without a choice are hidden; the sort and the count share one line. Filter buttons have no frame. "Hide done" moved into the Status menu as "Hide all done statuses". The board count includes cards of other lists. Calendar tiles have no frame and two backgrounds (a chessboard in the unscheduled strip); the strip scrolls and a splitter (mouse or Up/Down keys) sets its height. "My order" and "Columns" moved to the header. The selection bar is off by default (setting `jiraPersonal.showSelectionToolbar`); the context menu has the same actions, acts on all selected issues and can clear the selection, now also in the board and the calendar.
 - Table, compact list, Kanban board and calendar views with saved filters, sorting and columns.
 - Undo for moves and removed placements.
 - Filters can hide values: a second box per value in every filter menu.
@@ -24,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The sidebar view title is just "Jira Personal".
 - Settings `jiraPersonal.notifications.enabled` and `jiraPersonal.notifications.showPopups`.
 - Windows of one profile share automatic refreshes: the timer and the start-up refresh run in only one window per interval, so more windows do not send more Jira requests. Manual refreshes and JQL changes still refresh at once.
-- Open Jira and content links in the VS Code integrated browser as an editor tab without a split (VS Code places it, by default in the active editor group). VS Code versions that support it reuse one tab for the Jira site.
+- Open Jira and content links in the VS Code integrated browser as an editor tab without a split (VS Code places it, by default in the active editor group). Each issue and link gets its own tab; an issue page that is already open is shown in its tab.
 - New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).
 - Start Jira Personal as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.
 

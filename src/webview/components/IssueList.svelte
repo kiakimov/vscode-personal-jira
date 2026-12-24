@@ -21,7 +21,6 @@
     isNoopMove,
     keyboardMoveTarget,
   } from '../lib/order';
-  import ColumnMenu from './ColumnMenu.svelte';
   import Icon from './Icon.svelte';
   import PersonalBadge from './PersonalBadge.svelte';
   import ChangeLine from './ChangeLine.svelte';
@@ -496,27 +495,6 @@
   </button>
 {/snippet}
 
-<div class="list-toolbar">
-  {#if view.sort}
-    <span class="muted">
-      Sorted by {COLUMN_LABELS[view.sort.column]} ({view.sort.direction === 'asc' ? 'ascending' : 'descending'})
-    </span>
-  {/if}
-  <button
-    type="button"
-    class="tool"
-    aria-pressed={view.sort === null}
-    data-testid="my-order"
-    title="Show issues in your manual order"
-    onclick={() => app.setView({ sort: null })}
-  >
-    My order
-  </button>
-  {#if !compact}
-    <ColumnMenu />
-  {/if}
-</div>
-
 {#if entries.length === 0}
   <div class="empty" data-testid="list-empty">
     {#if app.rows.length > 0}
@@ -721,14 +699,6 @@
 {/if}
 
 <style>
-  .list-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 2px 12px;
-  }
-
   .tool {
     height: 22px;
     padding: 0 8px;
@@ -737,12 +707,6 @@
     border: 1px solid transparent;
     border-radius: 3px;
     cursor: pointer;
-  }
-
-  .tool[aria-pressed='true'] {
-    background: transparent;
-    color: var(--vscode-descriptionForeground);
-    border-color: var(--vscode-widget-border, transparent);
   }
 
   .muted {
@@ -819,8 +783,8 @@
 
   td {
     height: 24px;
-    /* A little more room under each line of the table. */
-    padding: 0 6px 3px;
+    /* Equal room above and below each line of the table. */
+    padding: 4px 6px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -831,23 +795,9 @@
     outline: none;
   }
 
-  /* Odd lines are a little darker with the theme shadow color; hover and selection still win. */
+  /* Odd lines are a little darker (styles.css); hover and selection still win. */
   .row:nth-child(odd) {
-    background: color-mix(
-      in srgb,
-      var(--vscode-editor-background) 70%,
-      var(--vscode-scrollbar-shadow, var(--vscode-editor-background))
-    );
-  }
-
-  /* High contrast: a black background cannot get darker, so odd lines get a trace of the text color. */
-  :global(body.vscode-high-contrast) .row:nth-child(odd),
-  :global(body.vscode-high-contrast-light) .row:nth-child(odd) {
-    background: color-mix(
-      in srgb,
-      var(--vscode-editor-background) 88%,
-      var(--vscode-editor-foreground)
-    );
+    background: var(--zebra-background);
   }
 
   .row:hover {

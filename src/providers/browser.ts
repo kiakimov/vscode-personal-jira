@@ -25,27 +25,50 @@ async function hasIntegratedBrowser(): Promise<boolean> {
   return browserAvailable;
 }
 
+/** Path of an issue page, for example /browse/ABC-123. Keys have no glob characters. */
+const ISSUE_PATH = /^\/browse\/([A-Z][A-Z0-9_]+-\d+)$/i;
+
 /**
- * Opens a link.
- *
- * @param url         Link to open. Only http and https go to the integrated browser.
- * @param reuseOrigin Site whose open browser tab is reused, for example the Jira site.
- *                    Links to other sites open in a new tab.
+ * Page of an issue on the Jira site, as a URL without query, or undefined for
+ * any other link. The path is checked decoded, as VS Code compares it.
  */
-export async function openLink(url: string, reuseOrigin?: string): Promise<void> {
+function issuePage(target: URL, siteUrl: string | undefined): string | undefined {
+  if (!siteUrl || target.origin !== new URL(siteUrl).origin) {
+    return undefined;
+  }
+  let path: string;
+  try {
+    path = decodeURIComponent(target.pathname);
+  } catch {
+    return undefined;
+  }
+  const key = ISSUE_PATH.exec(path)?.[1];
+  return key ? `${target.origin}/browse/${key}` : undefined;
+}
+
+/**
+ * Opens a link in a new browser tab. An issue page of the Jira site that is
+ * already open in a tab is shown there instead, so each issue has one tab.
+ *
+ * @param url     Link to open. Only http and https go to the integrated browser.
+ * @param siteUrl Jira site, whose issue pages reuse their tabs.
+ */
+export async function openLink(url: string, siteUrl?: string): Promise<void> {
   const target = new URL(url);
   if (
     (target.protocol === 'https:' || target.protocol === 'http:') &&
     (await hasIntegratedBrowser())
   ) {
-    const sameSite = reuseOrigin !== undefined && target.origin === new URL(reuseOrigin).origin;
+    // VS Code compares the site and the path with the current URL of each open
+    // tab and ignores the query, so a tab that moved on to another page is not
+    // reused. Other links (boards with selectedIssue, other sites) get a new tab.
+    const page = issuePage(target, siteUrl);
     await vscode.commands.executeCommand(INTEGRATED_BROWSER_COMMAND, {
       url,
       // No split: VS Code places a new tab by workbench.browser.newTabPlacement
       // (by default the active editor group); a reused tab stays where it is.
       openToSide: false,
-      // VS Code matches the filter path as a glob, so "/**" covers every page of the site.
-      ...(sameSite ? { reuseUrlFilter: `${target.origin}/**` } : {}),
+      ...(page ? { reuseUrlFilter: page } : {}),
     });
     return;
   }

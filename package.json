@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Jira Personal",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -471,6 +471,13 @@
           "scope": "machine",
           "order": 11,
           "markdownDescription": "Show a VS Code pop-up when a new notification arrives. Works only when `#jiraPersonal.notifications.enabled#` is on. Only the focused window shows it."
+        },
+        "jiraPersonal.showSelectionToolbar": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "order": 20,
+          "description": "Show the bar with actions for the selected issues above the list. The same actions are in the context menu (right click, Shift+F10)."
         }
       }
     }

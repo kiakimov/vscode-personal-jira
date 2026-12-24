@@ -17,7 +17,9 @@
       return { left: 0, top: 0 };
     }
     const width = 220;
-    const height = actions.length * 24 + 16;
+    // Items are 24 px, separators 9 px; a taller menu scrolls (see max-height).
+    const separators = actions.filter((action, index) => index > 0 && action.separator).length;
+    const height = Math.min(window.innerHeight, actions.length * 24 + separators * 9 + 16);
     return {
       left: Math.max(0, Math.min(menu.x, window.innerWidth - width)),
       top: Math.max(0, Math.min(menu.y, window.innerHeight - height)),
@@ -106,6 +108,8 @@
     position: fixed;
     z-index: 41;
     min-width: 200px;
+    max-height: 100vh;
+    overflow-y: auto;
     padding: 4px 0;
     background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
     color: var(--vscode-menu-foreground, var(--vscode-foreground));

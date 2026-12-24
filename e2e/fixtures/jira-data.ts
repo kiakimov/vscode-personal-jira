@@ -153,6 +153,7 @@ export function listPayload(overrides: Partial<CollectionPayload> = {}): Collect
     canUndo: true,
     siteUrl: 'https://example.atlassian.net',
     signedIn: true,
+    selectionToolbar: true,
     ...overrides,
   };
 }

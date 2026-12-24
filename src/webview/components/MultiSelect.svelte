@@ -13,6 +13,7 @@
     excluded = [],
     testId,
     labels = {},
+    extra,
     onchange,
   }: {
     label: string;
@@ -21,15 +22,23 @@
     excluded?: string[];
     testId: string;
     labels?: Record<string, string>;
-    onchange: (values: string[], excluded: string[]) => void;
+    /** One extra checkbox above the values, such as "Hide all done statuses". */
+    extra?: { label: string; checked: boolean; testId: string; marker: string };
+    /** The third value is the new state of the extra checkbox, when there is one. */
+    onchange: (values: string[], excluded: string[], toggled?: boolean) => void;
   } = $props();
 
-  /** Values in the trigger: shown ones, then hidden ones with a minus sign. */
+  /** Values in the trigger: shown ones, hidden ones with a minus sign, then the extra checkbox. */
   const counts = $derived(
-    [selected.length ? String(selected.length) : '', excluded.length ? `−${excluded.length}` : '']
+    [
+      selected.length ? String(selected.length) : '',
+      excluded.length ? `−${excluded.length}` : '',
+      extra?.checked ? extra.marker : '',
+    ]
       .filter(Boolean)
       .join(', ')
   );
+  const active = $derived(selected.length > 0 || excluded.length > 0 || Boolean(extra?.checked));
 
   /** Unique prefix of the checkbox IDs of this menu. */
   const uid = $props.id();
@@ -40,14 +49,16 @@
   function toggle(value: string) {
     onchange(
       selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value],
-      excluded.filter((item) => item !== value)
+      excluded.filter((item) => item !== value),
+      extra?.checked
     );
   }
 
   function toggleExcluded(value: string) {
     onchange(
       selected.filter((item) => item !== value),
-      excluded.includes(value) ? excluded.filter((item) => item !== value) : [...excluded, value]
+      excluded.includes(value) ? excluded.filter((item) => item !== value) : [...excluded, value],
+      extra?.checked
     );
   }
 
@@ -78,7 +89,7 @@
   <button
     type="button"
     class="trigger"
-    class:active={selected.length > 0 || excluded.length > 0}
+    class:active
     aria-haspopup="true"
     aria-expanded={open}
     data-testid="filter-{testId}"
@@ -90,6 +101,17 @@
   </button>
   {#if open}
     <div class="popup" role="group" aria-label={label} data-testid="filter-{testId}-options">
+      {#if extra}
+        <label class="option extra">
+          <input
+            type="checkbox"
+            data-testid={extra.testId}
+            checked={extra.checked}
+            onchange={(event) => onchange(selected, excluded, event.currentTarget.checked)}
+          />
+          <span>{extra.label}</span>
+        </label>
+      {/if}
       {#if options.length}
         <div
           class="head"
@@ -123,8 +145,12 @@
       {:else}
         <span class="muted">No values</span>
       {/each}
-      {#if selected.length || excluded.length}
-        <button type="button" class="clear" onclick={() => onchange([], [])}>Clear</button>
+      {#if active}
+        <button
+          type="button"
+          class="clear"
+          onclick={() => onchange([], [], extra ? false : undefined)}>Clear</button
+        >
       {/if}
     </div>
   {/if}
@@ -142,16 +168,20 @@
     gap: 4px;
     height: 22px;
     padding: 0 6px;
-    background: var(--vscode-dropdown-background);
-    color: var(--vscode-dropdown-foreground);
-    border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
+    /* No frame: an active filter stands out by bold text and its count. */
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: 1px solid transparent;
     border-radius: 2px;
     cursor: pointer;
     white-space: nowrap;
   }
 
+  .trigger:hover {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  }
+
   .trigger.active {
-    border-color: var(--vscode-focusBorder);
     font-weight: 600;
   }
 
@@ -183,6 +213,13 @@
     padding: 1px 8px;
     line-height: 20px;
     white-space: nowrap;
+  }
+
+  /* The extra checkbox is set apart from the values; after .option, so its padding wins. */
+  .extra {
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-widget-border));
   }
 
   .option label {

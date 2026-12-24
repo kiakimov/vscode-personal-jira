@@ -63,7 +63,9 @@ function installPanelMock(): FakePanel {
   return state;
 }
 
-async function startApp() {
+async function startApp(
+  settings: { maxIssues: number; selectionToolbar?: boolean } = { maxIssues: 100 }
+) {
   const jira = new FakeJira([
     { id: '101', key: 'ALPHA-1', summary: 'One', assignee: 'acc-me', priority: 'Medium' },
     { id: '102', key: 'ALPHA-2', summary: 'Two', assignee: 'acc-me' },
@@ -83,7 +85,7 @@ async function startApp() {
   const app = new JiraPersonal(
     auth,
     mkdtempSync(path.join(tmpdir(), 'jira-personal-views-')),
-    () => ({ maxIssues: 100 })
+    () => settings
   );
   await app.start();
   await app.refresh(false);
@@ -103,6 +105,23 @@ afterEach(() => {
 });
 
 describe('JiraPanel', () => {
+  it('hides the selection bar by default and follows the setting', async () => {
+    const panelState = installPanelMock();
+    const settings: { maxIssues: number; selectionToolbar?: boolean } = { maxIssues: 100 };
+    const { app } = await startApp(settings);
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    panel.show('inbox');
+    const lastPayload = () => {
+      const last = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+      return last?.type === 'collection' ? last.payload : undefined;
+    };
+    expect(lastPayload()?.selectionToolbar).toBe(false);
+    settings.selectionToolbar = true;
+    app.settingsChanged();
+    expect(lastPayload()?.selectionToolbar).toBe(true);
+  });
+
   it('applies personal changes and never sends Jira writes', async () => {
     const panelState = installPanelMock();
     const { app, jira } = await startApp();

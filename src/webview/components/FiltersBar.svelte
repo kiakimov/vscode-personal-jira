@@ -11,10 +11,14 @@
     type ValueFilterKey,
   } from '../../shared/types';
   import { filterOptions, isEmptyFilter, withValues } from '../../shared/filters';
+  import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { COLUMN_LABELS } from '../lib/format';
   import Icon from './Icon.svelte';
   import MultiSelect from './MultiSelect.svelte';
 
+  /** Personal priority values in level order. */
+  const PERSONAL_OPTIONS = [...PERSONAL_PRIORITIES, 'none'];
 
   const filters = $derived(app.view.filters);
   /** The board also shows cards of other lists, so their values are offered too. */
@@ -42,13 +46,41 @@
   const listIds = $derived(listOptions.map((list) => list.id));
   const listLabels = $derived(Object.fromEntries(listOptions.map((list) => [list.id, list.path])));
   const empty = $derived(isEmptyFilter(filters));
-  const personalOptions = [...PERSONAL_PRIORITIES, 'none'];
+  const hasDone = $derived(optionRows.some((row) => row.issue.statusCategory === 'done'));
+  /** Column sort of the table and the compact list, such as "Jira priority (asc)". */
+  const sortText = $derived.by(() => {
+    const sort = app.view.sort;
+    const listMode = app.view.mode === 'table' || app.view.mode === 'compact';
+    return sort && listMode
+      ? `${COLUMN_LABELS[sort.column]} (${sort.direction})`
+      : '';
+  });
+  /**
+   * Shown and total issues. The board counts the cards of its columns, which
+   * can include issues of other lists; other views count the collection.
+   */
+  const countText = $derived.by(() => {
+    if (empty) {
+      return '';
+    }
+    if (app.view.mode === 'board') {
+      const all = new Set(
+        (app.payload?.board ?? [])
+          .flatMap((column) => column.issueIds)
+          .filter((id) => app.rowById.has(id))
+      );
+      return `${app.displayedIds.length} of ${all.size}`;
+    }
+    return `${app.visibleIds.length} of ${new Set(app.rows.map((row) => row.issue.id)).size}`;
+  });
 
   let saving = $state(false);
   let saveName = $state('');
   let savedOpen = $state(false);
   let savedRoot = $state<HTMLDivElement>();
   let saveInput = $state<HTMLInputElement>();
+  let bar = $state<HTMLDivElement>();
+  let textInput = $state<HTMLInputElement>();
 
   /** Sets one field. Empty values remove the field. */
   function update<K extends keyof FilterState>(key: K, value: FilterState[K], debounce = false) {
@@ -66,9 +98,39 @@
     app.setFilters(next, debounce);
   }
 
-  /** Sets the shown and hidden values of one field. */
-  function updateList(key: ValueFilterKey, values: string[], hidden: string[]) {
-    app.setFilters(withValues(filters, key, values, hidden));
+  /**
+   * Sets the shown and hidden values of one field. Clearing the last value of
+   * a filter without a choice hides its button; the focus then moves to the
+   * text filter, so keyboard users keep their place.
+   */
+  async function updateList(
+    key: ValueFilterKey,
+    values: string[],
+    hidden: string[],
+    hideDone?: boolean
+  ) {
+    const focused = document.activeElement;
+    const focusedHere = bar?.contains(focused) ?? false;
+    // The filter button of the menu that has the focus, to return to after "Clear".
+    const trigger = (focused as HTMLElement | null)
+      ?.closest('.multi')
+      ?.querySelector<HTMLElement>('[data-testid^="filter-"]')?.dataset.testid;
+    const next = withValues(filters, key, values, hidden);
+    if (hideDone !== undefined) {
+      if (hideDone) {
+        next.hideDone = true;
+      } else {
+        delete next.hideDone;
+      }
+    }
+    app.setFilters(next);
+    await tick();
+    if (focusedHere && !bar?.contains(document.activeElement)) {
+      const button = trigger
+        ? bar?.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)
+        : undefined;
+      (button ?? textInput)?.focus();
+    }
   }
 
   /**
@@ -78,6 +140,14 @@
   function withActive(values: string[], key: ValueFilterKey): string[] {
     const active = [...(filters[key] ?? []), ...(filters.exclude?.[key] ?? [])];
     return [...values, ...active.filter((value) => !values.includes(value))];
+  }
+
+  /**
+   * True when a value filter is worth a button: it has an active value, or the
+   * rows have at least two values to choose from.
+   */
+  function offered(values: string[], key: ValueFilterKey): boolean {
+    return values.length > 1 || Boolean(filters[key]?.length || filters.exclude?.[key]?.length);
   }
 
   function startSave() {
@@ -127,7 +197,7 @@
 
 <svelte:window onpointerdown={windowPointer} />
 
-<div class="filters" role="search" aria-label="Filters" data-testid="filters-bar">
+<div class="filters" role="search" aria-label="Filters" data-testid="filters-bar" bind:this={bar}>
   <label class="text">
     <Icon name="search" size={12} />
     <input
@@ -135,69 +205,92 @@
       placeholder="Filter by key or summary"
       aria-label="Filter by key or summary"
       data-testid="filter-text"
+      bind:this={textInput}
       value={filters.text ?? ''}
       oninput={(event) => update('text', event.currentTarget.value, true)}
     />
   </label>
 
-  <MultiSelect
-    label="Personal"
-    testId="personal"
-    options={personalOptions}
-    labels={{ none: 'No personal priority' }}
-    selected={filters.personalPriorities ?? []}
-    excluded={filters.exclude?.personalPriorities ?? []}
-    onchange={(values, hidden) => updateList('personalPriorities', values, hidden)}
-  />
-  <MultiSelect
-    label="Project"
-    testId="project"
-    options={withActive(options.projects, 'projects')}
-    selected={filters.projects ?? []}
-    excluded={filters.exclude?.projects ?? []}
-    onchange={(values, hidden) => updateList('projects', values, hidden)}
-  />
-  <MultiSelect
-    label="Type"
-    testId="type"
-    options={withActive(options.types, 'types')}
-    selected={filters.types ?? []}
-    excluded={filters.exclude?.types ?? []}
-    onchange={(values, hidden) => updateList('types', values, hidden)}
-  />
-  <MultiSelect
-    label="Jira priority"
-    testId="jira-priority"
-    options={withActive(options.jiraPriorities, 'jiraPriorities')}
-    selected={filters.jiraPriorities ?? []}
-    excluded={filters.exclude?.jiraPriorities ?? []}
-    onchange={(values, hidden) => updateList('jiraPriorities', values, hidden)}
-  />
-  <MultiSelect
-    label="Status"
-    testId="status"
-    options={withActive(options.statuses, 'statuses')}
-    selected={filters.statuses ?? []}
-    excluded={filters.exclude?.statuses ?? []}
-    onchange={(values, hidden) => updateList('statuses', values, hidden)}
-  />
-  <MultiSelect
-    label="Assignee"
-    testId="assignee"
-    options={withActive(options.assignees, 'assignees')}
-    selected={filters.assignees ?? []}
-    excluded={filters.exclude?.assignees ?? []}
-    onchange={(values, hidden) => updateList('assignees', values, hidden)}
-  />
-  <MultiSelect
-    label="Reporter"
-    testId="reporter"
-    options={withActive(options.reporters, 'reporters')}
-    selected={filters.reporters ?? []}
-    excluded={filters.exclude?.reporters ?? []}
-    onchange={(values, hidden) => updateList('reporters', values, hidden)}
-  />
-  {#if options.sprints.length || filters.sprints?.length || filters.exclude?.sprints?.length}
+  <!-- Value filters without a choice (no active value, fewer than two values) are hidden. -->
+  {#if offered(options.personalPriorities, 'personalPriorities')}
+    <MultiSelect
+      label="Personal"
+      testId="personal"
+      options={PERSONAL_OPTIONS}
+      labels={{ none: 'No personal priority' }}
+      selected={filters.personalPriorities ?? []}
+      excluded={filters.exclude?.personalPriorities ?? []}
+      onchange={(values, hidden) => updateList('personalPriorities', values, hidden)}
+    />
+  {/if}
+  {#if offered(options.projects, 'projects')}
+    <MultiSelect
+      label="Project"
+      testId="project"
+      options={withActive(options.projects, 'projects')}
+      selected={filters.projects ?? []}
+      excluded={filters.exclude?.projects ?? []}
+      onchange={(values, hidden) => updateList('projects', values, hidden)}
+    />
+  {/if}
+  {#if offered(options.types, 'types')}
+    <MultiSelect
+      label="Type"
+      testId="type"
+      options={withActive(options.types, 'types')}
+      selected={filters.types ?? []}
+      excluded={filters.exclude?.types ?? []}
+      onchange={(values, hidden) => updateList('types', values, hidden)}
+    />
+  {/if}
+  {#if offered(options.jiraPriorities, 'jiraPriorities')}
+    <MultiSelect
+      label="Jira priority"
+      testId="jira-priority"
+      options={withActive(options.jiraPriorities, 'jiraPriorities')}
+      selected={filters.jiraPriorities ?? []}
+      excluded={filters.exclude?.jiraPriorities ?? []}
+      onchange={(values, hidden) => updateList('jiraPriorities', values, hidden)}
+    />
+  {/if}
+  <!-- Hiding done statuses is a choice of its own while some issue is done. -->
+  {#if offered(options.statuses, 'statuses') || filters.hideDone || hasDone}
+    <MultiSelect
+      label="Status"
+      testId="status"
+      options={withActive(options.statuses, 'statuses')}
+      selected={filters.statuses ?? []}
+      excluded={filters.exclude?.statuses ?? []}
+      extra={{
+        label: 'Hide all done statuses',
+        checked: filters.hideDone ?? false,
+        testId: 'filter-hide-done',
+        marker: '−done',
+      }}
+      onchange={(values, hidden, hideDone) => updateList('statuses', values, hidden, hideDone)}
+    />
+  {/if}
+  {#if offered(options.assignees, 'assignees')}
+    <MultiSelect
+      label="Assignee"
+      testId="assignee"
+      options={withActive(options.assignees, 'assignees')}
+      selected={filters.assignees ?? []}
+      excluded={filters.exclude?.assignees ?? []}
+      onchange={(values, hidden) => updateList('assignees', values, hidden)}
+    />
+  {/if}
+  {#if offered(options.reporters, 'reporters')}
+    <MultiSelect
+      label="Reporter"
+      testId="reporter"
+      options={withActive(options.reporters, 'reporters')}
+      selected={filters.reporters ?? []}
+      excluded={filters.exclude?.reporters ?? []}
+      onchange={(values, hidden) => updateList('reporters', values, hidden)}
+    />
+  {/if}
+  {#if offered(options.sprints, 'sprints')}
     <MultiSelect
       label="Sprint"
       testId="sprint"
@@ -207,7 +300,7 @@
       onchange={(values, hidden) => updateList('sprints', values, hidden)}
     />
   {/if}
-  {#if listOptions.length}
+  {#if offered(listIds, 'lists')}
     <MultiSelect
       label="Lists"
       testId="lists"
@@ -264,16 +357,6 @@
     <option value="set">Has due date</option>
     <option value="none">No due date</option>
   </select>
-
-  <label class="check">
-    <input
-      type="checkbox"
-      data-testid="filter-hide-done"
-      checked={filters.hideDone ?? false}
-      onchange={(event) => update('hideDone', event.currentTarget.checked)}
-    />
-    <span>Hide done</span>
-  </label>
 
   <button
     type="button"
@@ -344,9 +427,7 @@
   {/if}
 
   <span class="count" data-testid="filter-count">
-    {#if !empty}
-      Showing {app.visibleIds.length} of {new Set(app.rows.map((row) => row.issue.id)).size}
-    {/if}
+    {[sortText, countText].filter(Boolean).join(', ')}
   </span>
 </div>
 
@@ -389,13 +470,6 @@
     color: var(--vscode-dropdown-foreground);
     border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
     border-radius: 2px;
-  }
-
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    cursor: pointer;
   }
 
   .link {

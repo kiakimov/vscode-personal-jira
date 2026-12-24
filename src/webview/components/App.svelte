@@ -151,7 +151,9 @@
     {/if}
 
     <FiltersBar />
-    <BulkToolbar />
+    {#if app.payload?.selectionToolbar}
+      <BulkToolbar />
+    {/if}
 
     <div class="body">
       <main class="content" bind:this={scroller} onscroll={onScroll} data-testid="content">

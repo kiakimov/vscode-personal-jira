@@ -34,6 +34,7 @@
   --vscode-inputValidation-errorBackground: #f2dede;
   --vscode-inputValidation-errorBorder: #be1100;
   --vscode-errorForeground: #a1260d;
+  --vscode-debugTokenExpression-name: #9b46b0;
   --vscode-inputValidation-warningBackground: #f6f5d2;
   --vscode-inputValidation-warningBorder: #b89500;
   --vscode-editorWarning-foreground: #bf8803;

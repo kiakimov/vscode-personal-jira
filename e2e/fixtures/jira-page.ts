@@ -56,3 +56,10 @@ export async function expectSent<T extends WebviewToHost['type']>(
   const messages = await sentOfType(page, type);
   return messages[messages.length - 1];
 }
+
+/** Checks "Hide all done statuses" in the Status filter menu and closes the menu. */
+export async function hideDone(page: Page): Promise<void> {
+  await page.getByTestId('filter-status').click();
+  await page.getByTestId('filter-hide-done').check();
+  await page.keyboard.press('Escape');
+}

@@ -4,7 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { defaultViewState } from '../src/shared/types';
 import { listPayload, LIST_LATER, LIST_TODAY, statusBoardPayload } from './fixtures/jira-data';
-import { expectSent, openJira, sent, sentOfType } from './fixtures/jira-page';
+import { expectSent, openJira, sent, sentOfType, hideDone } from './fixtures/jira-page';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -116,9 +116,33 @@ test('group by and column picker send setView', async ({ page }) => {
 
 test('filters hide cards without changing their order', async ({ page }) => {
   await openJira(page, boardPayload());
-  await page.getByTestId('filter-hide-done').check();
+  await hideDone(page);
   const column = page.getByTestId(`board-column-${LIST_TODAY}`);
   await expect(column.getByTestId(`card-${LIST_TODAY}-ALPHA-3`)).toHaveCount(0);
   await expect(column.locator('[data-card-id]')).toHaveCount(4);
   await expect(column.locator('[data-card-id]').first()).toHaveAttribute('data-card-id', '10001');
+});
+
+test('the menu of a selected card acts on all selected cards', async ({ page }) => {
+  await openJira(page, boardPayload());
+  await page.getByTestId(`card-${LIST_TODAY}-ALPHA-1`).click();
+  await page.getByTestId(`card-${LIST_LATER}-GAMMA-1`).click({ modifiers: ['ControlOrMeta'] });
+  await page.getByTestId(`card-${LIST_LATER}-GAMMA-1`).press('Shift+F10');
+  await page.getByTestId('menu-move').click();
+  // Cards of different lists: the host finds the source of each.
+  expect(await expectSent(page, 'pickTarget')).toEqual({
+    type: 'pickTarget',
+    mode: 'move',
+    issueIds: ['10001', '30001'],
+  });
+
+  await page.getByTestId('card-menu-ALPHA-1').click();
+  await page.getByTestId('menu-clear-selection').click();
+  await expect(page.locator('[aria-selected="true"]')).toHaveCount(0);
+});
+
+test('the board count includes the cards of other lists', async ({ page }) => {
+  await openJira(page, boardPayload());
+  await page.getByTestId('filter-text').fill('Later item');
+  await expect(page.getByTestId('filter-count')).toHaveText('1 of 6');
 });

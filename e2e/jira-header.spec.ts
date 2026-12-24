@@ -131,3 +131,51 @@ test('UI state survives a reload of the webview', async ({ page }) => {
     ui: { 'container:list-today': { selected: ['20007'], detailId: '20007' } },
   });
 });
+
+test('My order and Columns sit in the header of the table and the compact list', async ({
+  page,
+}) => {
+  const payload = listPayload();
+  await openJira(page, {
+    ...payload,
+    view: { ...payload.view, sort: { column: 'key', direction: 'desc' } },
+  });
+  const header = page.locator('header');
+  await expect(header.getByTestId('my-order')).toHaveAttribute('aria-pressed', 'false');
+  await expect(header.getByTestId('columns-menu')).toBeVisible();
+
+  await host(page, {
+    type: 'collection',
+    payload: {
+      ...payload,
+      view: { ...payload.view, mode: 'compact', sort: { column: 'key', direction: 'desc' } },
+    },
+  });
+  await expect(header.getByTestId('columns-menu')).toHaveCount(0);
+  await header.getByTestId('my-order').click();
+  expect((await expectSent(page, 'setView')).patch).toEqual({ sort: null });
+
+  await host(page, {
+    type: 'collection',
+    payload: { ...payload, view: { ...payload.view, mode: 'board' } },
+  });
+  await expect(page.getByTestId('my-order')).toHaveCount(0);
+});
+
+test('the Columns menu stays inside a narrow window and scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 260 });
+  await openJira(page, listPayload());
+  await page.getByTestId('columns-menu').focus();
+  await page.keyboard.press('Enter');
+  const popup = page.getByTestId('columns-popup');
+  const box = (await popup.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  expect(box.y + box.height).toBeLessThanOrEqual(260);
+  const last = popup.locator('input[type="checkbox"]').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+  await expect(page.getByTestId('columns-menu')).toBeFocused();
+});

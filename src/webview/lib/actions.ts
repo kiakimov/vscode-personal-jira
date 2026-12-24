@@ -113,5 +113,17 @@ export function issueActions(issueIds: string[], fromContainerId?: string): Issu
     });
   }
 
+  if (app.selected.length > 0) {
+    actions.push({
+      id: 'clear-selection',
+      label: 'Clear selection',
+      run: () => {
+        app.selected = [];
+        app.anchor = null;
+      },
+      separator: !single,
+    });
+  }
+
   return actions;
 }

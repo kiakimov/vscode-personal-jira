@@ -17,25 +17,45 @@ beforeEach(() => {
 });
 
 describe('openLink', () => {
-  it('opens Jira links in one reused integrated browser tab without a split', async () => {
+  it('opens each issue in its own tab and shows an open issue again', async () => {
     await openLink(`${SITE}/browse/ALPHA-1`, SITE);
-    await openLink(`${SITE}/browse/ALPHA-2`, SITE);
-    expect(vscode.commands.executeCommand).toHaveBeenLastCalledWith(INTEGRATED_BROWSER_COMMAND, {
-      url: `${SITE}/browse/ALPHA-2`,
-      openToSide: false,
-      reuseUrlFilter: `${SITE}/**`,
-    });
+    await openLink(`${SITE}/browse/ALPHA-2?focusedCommentId=5`, SITE);
+    expect(vi.mocked(vscode.commands.executeCommand).mock.calls).toEqual([
+      [
+        INTEGRATED_BROWSER_COMMAND,
+        {
+          url: `${SITE}/browse/ALPHA-1`,
+          openToSide: false,
+          reuseUrlFilter: `${SITE}/browse/ALPHA-1`,
+        },
+      ],
+      [
+        INTEGRATED_BROWSER_COMMAND,
+        {
+          url: `${SITE}/browse/ALPHA-2?focusedCommentId=5`,
+          openToSide: false,
+          reuseUrlFilter: `${SITE}/browse/ALPHA-2`,
+        },
+      ],
+    ]);
     expect(vscode.env.openExternal).not.toHaveBeenCalled();
     // The command list is read once, not on every click.
     expect(vscode.commands.getCommands).toHaveBeenCalledTimes(1);
   });
 
-  it('opens links to other sites in a new integrated browser tab', async () => {
-    await openLink('https://docs.example.com/page', SITE);
-    expect(vscode.commands.executeCommand).toHaveBeenCalledWith(INTEGRATED_BROWSER_COMMAND, {
-      url: 'https://docs.example.com/page',
-      openToSide: false,
-    });
+  it('opens other links, boards with selectedIssue and encoded globs in a new tab', async () => {
+    for (const url of [
+      `${SITE}/jira/software/projects/A/boards/1?selectedIssue=ALPHA-1`,
+      `${SITE}/browse/%2A`,
+      'https://docs.example.com/document?id=1',
+      'https://other.example.com/browse/ALPHA-1',
+    ]) {
+      await openLink(url, SITE);
+      expect(vscode.commands.executeCommand).toHaveBeenLastCalledWith(INTEGRATED_BROWSER_COMMAND, {
+        url,
+        openToSide: false,
+      });
+    }
   });
 
   it('uses the system for mailto links and for VS Code without the integrated browser', async () => {

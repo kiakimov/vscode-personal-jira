@@ -3,7 +3,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { listPayload, LIST_TODAY } from './fixtures/jira-data';
-import { expectSent, openJira, sentOfType } from './fixtures/jira-page';
+import { expectSent, openJira, sentOfType, hideDone } from './fixtures/jira-page';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -149,7 +149,7 @@ test('Shift+click selects a range and Ctrl/Cmd+A selects all visible rows', asyn
   await page.getByTestId('row-ALPHA-3').click({ modifiers: ['Shift'] });
   await expect(page.getByTestId('selection-count')).toHaveText('3 selected');
 
-  await page.getByTestId('filter-hide-done').check();
+  await hideDone(page);
   await page.getByTestId('row-ALPHA-1').click();
   await page.keyboard.press('ControlOrMeta+a');
   await expect(page.getByTestId('selection-count')).toHaveText('4 selected');
@@ -265,12 +265,11 @@ test('important priorities and issue types are colored; odd lines are darker', a
     rows.nth(index).evaluate((row) => getComputedStyle(row).backgroundColor);
   expect(await background(0)).not.toBe(await background(1));
   expect(await background(0)).toBe(await background(2));
-  expect(
-    await page
-      .getByTestId('jira-priority-ALPHA-1')
-      .locator('xpath=ancestor::td')
-      .evaluate((cell) => getComputedStyle(cell).paddingBottom)
-  ).toBe('3px');
+  const padding = await page
+    .getByTestId('jira-priority-ALPHA-1')
+    .locator('xpath=ancestor::td')
+    .evaluate((cell) => [getComputedStyle(cell).paddingTop, getComputedStyle(cell).paddingBottom]);
+  expect(padding).toEqual(['4px', '4px']);
 });
 
 test('R2, R8: tone colors in a row, plain on the selection, P3 and Task', async ({ page }) => {
@@ -294,7 +293,32 @@ test('R2, R8: tone colors in a row, plain on the selection, P3 and Task', async 
   // A colored value differs from the row text; on a selected row it takes the selection color.
   expect(await color('jira-priority-ALPHA-1')).not.toBe(await rowColor('ALPHA-1'));
   expect(await color('type-ALPHA-1')).not.toBe(await rowColor('ALPHA-1'));
+  // A task does not look like the issue key link.
+  expect(await color('type-ALPHA-1')).not.toBe(await color('key-link-ALPHA-1'));
   await page.getByTestId('row-ALPHA-1').click();
   expect(await color('jira-priority-ALPHA-1')).toBe(await rowColor('ALPHA-1'));
   expect(await color('type-ALPHA-1')).toBe(await rowColor('ALPHA-1'));
+});
+
+test('without the selection bar the context menu has the actions', async ({ page }) => {
+  await openJira(page, listPayload({ selectionToolbar: false }));
+  await page.getByTestId('row-ALPHA-1').click();
+  await expect(page.getByTestId('bulk-toolbar')).toHaveCount(0);
+  await page.getByTestId('row-ALPHA-1').press('Shift+F10');
+  await expect(page.getByTestId('menu-favorite')).toBeVisible();
+  await expect(page.getByTestId('menu-open-jira')).toBeVisible();
+  await page.getByTestId('menu-clear-selection').click();
+  await expect(page.getByTestId('row-ALPHA-1')).toHaveAttribute('aria-selected', 'false');
+});
+
+test('a long menu near the bottom stays inside the window and scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 220 });
+  await openJira(page, listPayload({ selectionToolbar: false }));
+  await page.getByTestId('row-ALPHA-1').click({ button: 'right' });
+  const menu = page.getByTestId('context-menu');
+  const box = (await menu.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(220);
+  await page.getByTestId('menu-clear-selection').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('menu-clear-selection')).toBeInViewport();
 });

@@ -53,6 +53,7 @@ export class JiraPersonal implements vscode.Disposable {
       maxIssues: number;
       refreshMinutes?: number;
       updatesEnabled?: boolean;
+      selectionToolbar?: boolean;
     }
   ) {
     // Another window may sign in, switch the account or sign out.
@@ -90,6 +91,11 @@ export class JiraPersonal implements vscode.Disposable {
   /** Whether Notifications are on (setting jiraPersonal.notifications.enabled). */
   get updatesEnabled(): boolean {
     return this.settings().updatesEnabled ?? true;
+  }
+
+  /** Whether the editor tab shows the selection bar (setting jiraPersonal.showSelectionToolbar). */
+  get selectionToolbar(): boolean {
+    return this.settings().selectionToolbar ?? false;
   }
 
   /** Tells the views that a setting changed. */

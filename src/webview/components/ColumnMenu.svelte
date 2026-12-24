@@ -7,6 +7,9 @@
   import { COLUMN_LABELS } from '../lib/format';
   import Icon from './Icon.svelte';
 
+  /** Minimum width of the popup in pixels (see .popup). */
+  const POPUP_WIDTH = 220;
+
   let root = $state<HTMLDivElement>();
   let button = $state<HTMLButtonElement>();
 
@@ -32,6 +35,19 @@
     [columns[index], columns[target]] = [columns[target], columns[index]];
     app.setView({ columns });
   }
+
+  /** Popup placement that keeps it inside the window, also after the header wraps. */
+  let placement = $state({ alignLeft: false, maxHeight: 0 });
+
+  $effect(() => {
+    if (app.columnMenuOpen && button) {
+      const rect = button.getBoundingClientRect();
+      placement = {
+        alignLeft: rect.right < POPUP_WIDTH,
+        maxHeight: Math.max(120, window.innerHeight - rect.bottom - 8),
+      };
+    }
+  });
 
   function windowPointer(event: PointerEvent) {
     if (app.columnMenuOpen && root && !root.contains(event.target as Node)) {
@@ -64,7 +80,13 @@
     Columns
   </button>
   {#if app.columnMenuOpen}
-    <ul class="popup" aria-label="Columns" data-testid="columns-popup">
+    <ul
+      class="popup"
+      class:align-left={placement.alignLeft}
+      style:max-height={placement.maxHeight ? `${placement.maxHeight}px` : undefined}
+      aria-label="Columns"
+      data-testid="columns-popup"
+    >
       {#each [...visible, ...hidden] as column (column)}
         {@const shown = visible.includes(column)}
         <li>
@@ -130,12 +152,18 @@
     top: 100%;
     right: 0;
     min-width: 220px;
+    overflow-y: auto;
     margin: 2px 0 0;
     padding: 4px 0;
     list-style: none;
     background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background));
     border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
     box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  }
+
+  .popup.align-left {
+    right: auto;
+    left: 0;
   }
 
   li {

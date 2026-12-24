@@ -130,6 +130,9 @@ class AppState {
   columnMenuOpen = $state(false);
   /** Calendar month (YYYY-MM). */
   calendarMonth = $state(currentMonth());
+  /** Maximum height of the calendar's unscheduled strip in pixels; the splitter changes it. */
+  unscheduledHeight = $state(96);
+
   /** Open context menu. */
   menu = $state<MenuState | null>(null);
   /** Short notification text. */

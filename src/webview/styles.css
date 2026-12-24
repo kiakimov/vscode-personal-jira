@@ -69,7 +69,7 @@ textarea {
 
 /*
  * Important priorities and issue types in theme colors (src/webview/lib/tones.ts).
- * The colors are theme text colors (error, warning, link), mixed with the text
+ * The colors are theme text colors (error, warning, debug names), mixed with the text
  * color where needed, so they stay readable on light, dark and high-contrast
  * backgrounds. Each tone sets --tone, so a component can use it for a border.
  */
@@ -98,8 +98,13 @@ textarea {
   color: var(--tone);
 }
 
+/* Tasks are purple, so they do not look like the blue links (issue keys). */
 .tone-task {
-  --tone: var(--vscode-textLink-foreground);
+  --tone: color-mix(
+    in srgb,
+    var(--vscode-debugTokenExpression-name, var(--vscode-editor-foreground)) 80%,
+    var(--vscode-editor-foreground)
+  );
   color: var(--tone);
 }
 
@@ -107,8 +112,42 @@ textarea {
 .tone-subtask {
   --tone: color-mix(
     in srgb,
-    var(--vscode-textLink-foreground) 60%,
+    var(--vscode-debugTokenExpression-name, var(--vscode-editor-foreground)) 55%,
     var(--vscode-editor-foreground)
   );
   color: var(--tone);
+}
+
+/*
+ * Background of odd table lines and of calendar tiles: a little
+ * darker with the theme shadow color. A high-contrast background (black or
+ * white) cannot get darker, so it gets a trace of the text color instead.
+ */
+body {
+  --zebra-background: color-mix(
+    in srgb,
+    var(--vscode-editor-background) 70%,
+    var(--vscode-scrollbar-shadow, var(--vscode-editor-background))
+  );
+  /* Calendar tiles have no frame, so both of their backgrounds differ from the page. */
+  --tile-background: var(--zebra-background);
+  --tile-background-alt: color-mix(
+    in srgb,
+    var(--vscode-editor-background) 55%,
+    var(--vscode-scrollbar-shadow, var(--vscode-editor-background))
+  );
+}
+
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --zebra-background: color-mix(
+    in srgb,
+    var(--vscode-editor-background) 88%,
+    var(--vscode-editor-foreground)
+  );
+  --tile-background-alt: color-mix(
+    in srgb,
+    var(--vscode-editor-background) 80%,
+    var(--vscode-editor-foreground)
+  );
 }
