@@ -506,16 +506,7 @@
     "ci": "bun run check:engines && bun run lint && bun run typecheck && bun run depcheck && bun run licenses:check && bun run test && bun run build && bun run test:playwright",
     "update:actions": "bunx actions-up@v2.1.0 --min-age 7",
     "update:skills": "bunx skills@1.10.1 update --project --yes",
-    "release": "release-it",
-    "prepare": "husky"
-  },
-  "lint-staged": {
-    "*.{ts,mts}": [
-      "eslint --fix"
-    ],
-    "*.{ts,mts,js,mjs,json,md,yml,yaml,css,html}": [
-      "prettier --write"
-    ]
+    "release": "release-it"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -532,8 +523,6 @@
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "generate-license-file": "^4.2.5",
-    "husky": "^9.1.7",
-    "lint-staged": "^17",
     "prettier": "^3.10.2",
     "release-it": "^21",
     "svelte-check": "^4.8.1",

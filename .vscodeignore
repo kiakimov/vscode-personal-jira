@@ -54,7 +54,6 @@ vite.config.mts
 
 # Temp / build artifacts
 tmp/**
-.husky/**
 .dockerignore
 .node-version
 mise.toml
