@@ -313,9 +313,6 @@ class AppState {
         this.openDetails(message.issueId);
         this.focusRequest++;
         break;
-      case 'notice':
-        this.showNotice(message.message);
-        break;
     }
   }
 

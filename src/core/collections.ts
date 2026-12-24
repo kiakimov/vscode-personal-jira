@@ -16,10 +16,11 @@ import {
   type ContainerInfo,
   type IssueRow,
   type IssueSnapshot,
+  type Membership,
   type ViewState,
 } from '../shared/types';
 import type { CacheDoc } from '../store/cache';
-import { childrenOf, containerPath, membershipsOf, subtreeIds, type PersonalDoc } from './personal';
+import { byManualOrder, type PersonalDoc } from './personal';
 
 /** Query ID of the "Assigned to me" result in the cache. */
 export const ASSIGNED_QUERY = 'assigned';
@@ -75,10 +76,25 @@ function placeholder(id: string): IssueSnapshot {
   };
 }
 
-/** Joins Jira and personal data for issues. */
+/**
+ * Joins Jira and personal data for issues.
+ *
+ * A builder belongs to one version of the documents: every write creates a
+ * new personal document, so the indexes built here never go stale. They keep
+ * the sidebar counts and collections linear in the number of memberships.
+ */
 export class CollectionBuilder {
   private readonly placementsByIssue = new Map<string, string[]>();
   private readonly paths = new Map<string, string>();
+  private readonly containerById = new Map<string, Container>();
+  /** Child containers per parent ID (null for the top level), in manual order. */
+  private readonly children = new Map<string | null, Container[]>();
+  /** Memberships per container, in manual order. */
+  private readonly members = new Map<string, Membership[]>();
+  /** Containers in tree order (depth first, manual order). */
+  private readonly ordered: Container[] = [];
+  /** Position of each container in tree order. */
+  private readonly treeIndex = new Map<string, number>();
 
   constructor(
     private readonly doc: PersonalDoc,
@@ -87,32 +103,89 @@ export class CollectionBuilder {
     /** Whether the "Notifications" flow is on. Off hides the collection and the change marks. */
     private readonly updatesEnabled = true
   ) {
+    for (const container of doc.containers) {
+      this.containerById.set(container.id, container);
+      const siblings = this.children.get(container.parentId) ?? [];
+      siblings.push(container);
+      this.children.set(container.parentId, siblings);
+    }
+    for (const siblings of this.children.values()) {
+      siblings.sort(byManualOrder);
+    }
+    for (const membership of doc.memberships) {
+      const list = this.members.get(membership.containerId) ?? [];
+      list.push(membership);
+      this.members.set(membership.containerId, list);
+    }
+    for (const list of this.members.values()) {
+      list.sort((a, b) => a.position - b.position);
+    }
+    // Depth first from the top level; a broken parent cycle is never reached.
+    const visit = (parentId: string | null) => {
+      for (const child of this.children.get(parentId) ?? []) {
+        this.treeIndex.set(child.id, this.ordered.length);
+        this.ordered.push(child);
+        visit(child.id);
+      }
+    };
+    visit(null);
+
     for (const membership of this.orderedMemberships()) {
       const list = this.placementsByIssue.get(membership.issueId) ?? [];
       list.push(membership.containerId);
       this.placementsByIssue.set(membership.issueId, list);
     }
     for (const container of doc.containers) {
-      this.paths.set(container.id, containerPath(doc, container.id));
+      this.paths.set(container.id, this.pathOf(container));
     }
   }
 
-  /** Containers in tree order (depth first, manual order). */
-  orderedContainers(): Container[] {
-    const result: Container[] = [];
-    const visit = (parentId: string | null) => {
-      for (const child of childrenOf(this.doc, parentId)) {
-        result.push(child);
-        visit(child.id);
-      }
-    };
-    visit(null);
-    return result;
+  /** Path of a container, for example "Work / Today". Stops at a parent cycle. */
+  private pathOf(container: Container): string {
+    const names: string[] = [];
+    const seen = new Set<string>();
+    let current: Container | undefined = container;
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      names.unshift(current.name);
+      current = current.parentId ? this.containerById.get(current.parentId) : undefined;
+    }
+    return names.join(' / ');
   }
 
   /** Memberships in tree order, then in manual order. */
-  private orderedMemberships() {
-    return this.orderedContainers().flatMap((container) => membershipsOf(this.doc, container.id));
+  private orderedMemberships(): Membership[] {
+    return this.ordered.flatMap((container) => this.membershipsOf(container.id));
+  }
+
+  /** A container by ID. */
+  container(containerId: string): Container | undefined {
+    return this.containerById.get(containerId);
+  }
+
+  /** Memberships of one container in manual order. */
+  membershipsOf(containerId: string): Membership[] {
+    return this.members.get(containerId) ?? [];
+  }
+
+  /** Child containers in manual order (null for the top level). */
+  childrenOf(parentId: string | null): Container[] {
+    return this.children.get(parentId) ?? [];
+  }
+
+  /** A container and all containers below it. */
+  private subtreeIds(containerId: string): string[] {
+    const result = [containerId];
+    const seen = new Set(result);
+    for (let index = 0; index < result.length; index++) {
+      for (const child of this.childrenOf(result[index])) {
+        if (!seen.has(child.id)) {
+          seen.add(child.id);
+          result.push(child.id);
+        }
+      }
+    }
+    return result;
   }
 
   /** Builds a row for one issue. */
@@ -123,7 +196,7 @@ export class CollectionBuilder {
       placements: (this.placementsByIssue.get(issueId) ?? []).map((containerId) => ({
         containerId,
         path: this.paths.get(containerId) ?? '',
-        name: this.doc.containers.find((container) => container.id === containerId)?.name ?? '',
+        name: this.containerById.get(containerId)?.name ?? '',
       })),
       ...(sourceContainerId ? { sourceContainerId } : {}),
       ...(this.updatesEnabled && this.doc.updates[issueId]
@@ -147,9 +220,9 @@ export class CollectionBuilder {
     return this.assignedIds().filter((id) => !this.isPlaced(id));
   }
 
-  /** Unique issue IDs of all manual placements. */
+  /** Unique issue IDs of all manual placements, in the order of their first placement. */
   allPlacedIds(): string[] {
-    return [...new Set(this.orderedMemberships().map((membership) => membership.issueId))];
+    return [...this.placementsByIssue.keys()];
   }
 
   /** Issues with changes that the user has not dismissed, newest change first. */
@@ -209,13 +282,13 @@ export class CollectionBuilder {
    * With nested containers, an issue appears once, at its first placement.
    */
   containerRows(containerId: string, includeNested: boolean): IssueRow[] {
-    const ids = includeNested ? subtreeIds(this.doc, containerId) : [containerId];
-    const order = this.orderedContainers().map((container) => container.id);
-    ids.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    const ids = includeNested ? this.subtreeIds(containerId) : [containerId];
+    const position = (id: string) => this.treeIndex.get(id) ?? Number.MAX_SAFE_INTEGER;
+    ids.sort((a, b) => position(a) - position(b));
     const seen = new Set<string>();
     const rows: IssueRow[] = [];
     for (const id of ids) {
-      for (const membership of membershipsOf(this.doc, id)) {
+      for (const membership of this.membershipsOf(id)) {
         if (!seen.has(membership.issueId)) {
           seen.add(membership.issueId);
           rows.push(this.row(membership.issueId, includeNested ? undefined : id));
@@ -267,8 +340,8 @@ export class CollectionBuilder {
     const others = rest.map(
       (id) =>
         new Set(
-          subtreeIds(this.doc, id).flatMap((containerId) =>
-            membershipsOf(this.doc, containerId).map((membership) => membership.issueId)
+          this.subtreeIds(id).flatMap((containerId) =>
+            this.membershipsOf(containerId).map((membership) => membership.issueId)
           )
         )
     );
@@ -308,20 +381,17 @@ export class CollectionBuilder {
   /** A container and the folders above it. */
   private ancestorsAndSelf(containerId: string): string[] {
     const result: string[] = [];
-    let current = this.doc.containers.find((container) => container.id === containerId);
+    let current = this.containerById.get(containerId);
     while (current && !result.includes(current.id)) {
       result.push(current.id);
-      const parentId: string | null = current.parentId;
-      current = parentId
-        ? this.doc.containers.find((container) => container.id === parentId)
-        : undefined;
+      current = current.parentId ? this.containerById.get(current.parentId) : undefined;
     }
     return result;
   }
 
   /** Container summaries for pickers. */
   containerInfos(): ContainerInfo[] {
-    return this.orderedContainers().map((container) => ({
+    return this.ordered.map((container) => ({
       id: container.id,
       kind: container.kind,
       path: this.paths.get(container.id) ?? container.name,
@@ -339,7 +409,7 @@ export class CollectionBuilder {
       case 'assigned':
         return this.assignedIds().length;
       case 'all':
-        return this.allPlacedIds().length;
+        return this.placementsByIssue.size;
       case 'favorites':
         return this.favoriteIds().length;
       case 'search':
@@ -350,7 +420,7 @@ export class CollectionBuilder {
           return this.intersectionIds(lists).length;
         }
         const id = collectionContainerId(collectionId);
-        const container = id ? this.doc.containers.find((item) => item.id === id) : undefined;
+        const container = id ? this.containerById.get(id) : undefined;
         if (!container) {
           return 0;
         }
@@ -390,14 +460,14 @@ export class CollectionBuilder {
     }
     if (container.kind === 'folder') {
       return [
-        ...childrenOf(this.doc, container.id)
+        ...this.childrenOf(container.id)
           .filter((child) => child.kind !== 'smart')
           .map((child) => child.id),
         container.id,
       ];
     }
     if (container.kind === 'list') {
-      return childrenOf(this.doc, container.parentId)
+      return this.childrenOf(container.parentId)
         .filter((sibling) => sibling.kind === 'list')
         .map((sibling) => sibling.id);
     }
@@ -427,8 +497,8 @@ export class CollectionBuilder {
     const known = new Set(rows.map((row) => row.issue.id));
     const extraRows: IssueRow[] = [];
     const columns = columnIds.map((id) => {
-      const column = this.doc.containers.find((item) => item.id === id)!;
-      const issueIds = membershipsOf(this.doc, id)
+      const column = this.containerById.get(id)!;
+      const issueIds = this.membershipsOf(id)
         .map((membership) => membership.issueId)
         .filter((issueId) => !inCollection || inCollection.has(issueId));
       for (const issueId of issueIds) {
@@ -565,9 +635,7 @@ export class CollectionBuilder {
     }
 
     const containerId = collectionContainerId(collectionId);
-    const container = containerId
-      ? this.doc.containers.find((item) => item.id === containerId)
-      : undefined;
+    const container = containerId ? this.containerById.get(containerId) : undefined;
     if (!container) {
       return undefined;
     }

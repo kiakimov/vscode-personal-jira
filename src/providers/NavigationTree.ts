@@ -8,14 +8,7 @@
 import * as vscode from 'vscode';
 import type { JiraPersonal } from '../app/JiraPersonal';
 import { containerCollectionId, smartQueryId } from '../core/collections';
-import {
-  childrenOf,
-  getContainer,
-  membershipsOf,
-  moveContainer,
-  moveIssues,
-  unreadUpdateCount,
-} from '../core/personal';
+import { getContainer, moveContainer, moveIssues, unreadUpdateCount } from '../core/personal';
 import type { BuiltinCollectionId, Container } from '../shared/types';
 import { summarizeUpdate } from '../shared/updates';
 
@@ -90,8 +83,8 @@ export class NavigationTree
   }
 
   getChildren(node?: NavNode): NavNode[] {
-    const doc = this.app.store?.personal.current;
-    if (!doc) {
+    const builder = this.app.builder();
+    if (!builder) {
       return [];
     }
     if (!node) {
@@ -104,23 +97,24 @@ export class NavigationTree
       ];
     }
     if (node.type === 'section') {
-      return childrenOf(doc, null)
+      return builder
+        .childrenOf(null)
         .filter((container) =>
           node.id === 'smart' ? container.kind === 'smart' : container.kind !== 'smart'
         )
         .map((container) => ({ type: 'container', id: container.id }));
     }
     if (node.type === 'container') {
-      const container = doc.containers.find((item) => item.id === node.id);
+      const container = builder.container(node.id);
       if (!container || container.kind === 'smart') {
         return [];
       }
       return [
-        ...childrenOf(doc, container.id).map((child) => ({
+        ...builder.childrenOf(container.id).map((child) => ({
           type: 'container' as const,
           id: child.id,
         })),
-        ...membershipsOf(doc, container.id).map((membership) => ({
+        ...builder.membershipsOf(container.id).map((membership) => ({
           type: 'issue' as const,
           issueId: membership.issueId,
           containerId: container.id,
@@ -131,15 +125,15 @@ export class NavigationTree
   }
 
   getParent(node: NavNode): NavNode | undefined {
-    const doc = this.app.store?.personal.current;
-    if (!doc) {
+    const builder = this.app.builder();
+    if (!builder) {
       return undefined;
     }
     if (node.type === 'issue') {
       return { type: 'container', id: node.containerId };
     }
     if (node.type === 'container') {
-      const container = doc.containers.find((item) => item.id === node.id);
+      const container = builder.container(node.id);
       if (!container) {
         return undefined;
       }
@@ -153,7 +147,6 @@ export class NavigationTree
 
   getTreeItem(node: NavNode): vscode.TreeItem {
     const builder = this.app.builder();
-    const doc = this.app.store?.personal.current;
     switch (node.type) {
       case 'builtin': {
         const meta = BUILTINS.find((item) => item.id === node.id)!;
@@ -186,13 +179,14 @@ export class NavigationTree
         return item;
       }
       case 'container': {
-        const container = doc?.containers.find((entry) => entry.id === node.id);
-        if (!container || !builder || !doc) {
+        const container = builder?.container(node.id);
+        if (!container || !builder) {
           return new vscode.TreeItem('(deleted)');
         }
         const hasChildren =
           container.kind !== 'smart' &&
-          (childrenOf(doc, container.id).length > 0 || membershipsOf(doc, container.id).length > 0);
+          (builder.childrenOf(container.id).length > 0 ||
+            builder.membershipsOf(container.id).length > 0);
         const item = new vscode.TreeItem(
           container.name,
           hasChildren

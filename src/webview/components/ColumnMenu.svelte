@@ -5,9 +5,10 @@
   import { COLUMN_IDS, type ColumnId } from '../../shared/types';
   import { app } from '../lib/app.svelte';
   import { COLUMN_LABELS } from '../lib/format';
+  import { popupPlacement, type PopupPlacement } from '../lib/popup';
   import Icon from './Icon.svelte';
 
-  /** Minimum width of the popup in pixels (see .popup). */
+  /** Width of the popup in pixels when the window is wide enough. */
   const POPUP_WIDTH = 220;
 
   let root = $state<HTMLDivElement>();
@@ -37,15 +38,11 @@
   }
 
   /** Popup placement that keeps it inside the window, also after the header wraps. */
-  let placement = $state({ alignLeft: false, maxHeight: 0 });
+  let placement = $state<PopupPlacement | null>(null);
 
   $effect(() => {
     if (app.columnMenuOpen && button) {
-      const rect = button.getBoundingClientRect();
-      placement = {
-        alignLeft: rect.right < POPUP_WIDTH,
-        maxHeight: Math.max(120, window.innerHeight - rect.bottom - 8),
-      };
+      placement = popupPlacement(button, POPUP_WIDTH);
     }
   });
 
@@ -82,8 +79,10 @@
   {#if app.columnMenuOpen}
     <ul
       class="popup"
-      class:align-left={placement.alignLeft}
-      style:max-height={placement.maxHeight ? `${placement.maxHeight}px` : undefined}
+      style:left={placement ? `${placement.left}px` : undefined}
+      style:top={placement ? `${placement.top}px` : undefined}
+      style:width={placement ? `${placement.width}px` : undefined}
+      style:max-height={placement ? `${placement.maxHeight}px` : undefined}
       aria-label="Columns"
       data-testid="columns-popup"
     >
@@ -147,24 +146,18 @@
   }
 
   .popup {
-    position: absolute;
+    position: fixed;
     z-index: 30;
-    top: 100%;
-    right: 0;
-    min-width: 220px;
     overflow-y: auto;
-    margin: 2px 0 0;
+    margin: 0;
     padding: 4px 0;
     list-style: none;
     background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background));
     border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
     box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+    overflow-wrap: anywhere;
   }
 
-  .popup.align-left {
-    right: auto;
-    left: 0;
-  }
 
   li {
     display: flex;

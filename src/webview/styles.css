@@ -3,12 +3,8 @@
 /* VS Code theme variables integration */
 :root {
   --bg-primary: var(--vscode-editor-background, #1e1e1e);
-  --bg-secondary: var(--vscode-sideBar-background, #252526);
   --text-primary: var(--vscode-editor-foreground, #d4d4d4);
-  --text-secondary: var(--vscode-descriptionForeground, #858585);
-  --border-color: var(--vscode-widget-border, var(--vscode-panel-border, #303031));
   --focus-color: var(--vscode-focusBorder, #007fd4);
-  --accent-color: var(--vscode-button-background, #0e639c);
 }
 
 /* Base styles */

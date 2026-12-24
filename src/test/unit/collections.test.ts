@@ -81,6 +81,40 @@ describe('CollectionBuilder', () => {
     expect(builder.count(containerCollectionId(work))).toBe(4);
   });
 
+  it('follows the manual order of containers and issues, not the creation order', () => {
+    const doc = emptyDoc();
+    const work = createContainer(doc, { kind: 'folder', name: 'Work', parentId: null });
+    const first = createContainer(doc, { kind: 'list', name: 'First', parentId: work });
+    const second = createContainer(doc, { kind: 'folder', name: 'Second', parentId: work });
+    const nested = createContainer(doc, { kind: 'list', name: 'Nested', parentId: second });
+    addIssues(doc, first, ['1', '2'], null);
+    addIssues(doc, second, ['3', '1'], null);
+    addIssues(doc, nested, ['4'], null);
+    // Second comes before First; inside First, issue 2 comes before 1.
+    doc.containers.find((item) => item.id === second)!.order = -1;
+    doc.memberships.find((item) => item.containerId === first && item.issueId === '2')!.position =
+      -1;
+    setView(doc, containerCollectionId(work), { includeNested: true });
+    const builder = new CollectionBuilder(doc, cacheWith([], []));
+
+    expect(builder.childrenOf(work).map((item) => item.name)).toEqual(['Second', 'First']);
+    expect(builder.containerInfos().map((info) => info.path)).toEqual([
+      'Work',
+      'Work / Second',
+      'Work / Second / Nested',
+      'Work / First',
+    ]);
+    expect(builder.allPlacedIds()).toEqual(['3', '1', '4', '2']);
+    expect(builder.count('all')).toBe(4);
+    expect(
+      builder.collection(containerCollectionId(work))!.rows.map((row) => row.issue.id)
+    ).toEqual(['3', '1', '4', '2']);
+    expect(builder.row('1').placements.map((placement) => placement.path)).toEqual([
+      'Work / Second',
+      'Work / First',
+    ]);
+  });
+
   it('shows both priorities and every placement path', () => {
     const doc = emptyDoc();
     const work = createContainer(doc, { kind: 'folder', name: 'Work', parentId: null });

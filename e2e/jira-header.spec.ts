@@ -95,9 +95,16 @@ test('signed-out state offers sign-in', async ({ page }) => {
 });
 
 test('notices appear as a status message', async ({ page }) => {
-  await openJira(page, listPayload());
-  await host(page, { type: 'notice', message: 'Moved 2 issues' });
-  await expect(page.getByTestId('notice')).toHaveText('Moved 2 issues');
+  const payload = listPayload();
+  await openJira(page, {
+    ...payload,
+    view: { ...payload.view, sort: { column: 'key', direction: 'asc' } },
+  });
+  await page.getByTestId('row-ALPHA-1').click();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(page.getByTestId('notice')).toHaveText(
+    'Sorting by column — switch to My order to reorder'
+  );
 });
 
 test('selectIssue selects the row and opens details', async ({ page }) => {

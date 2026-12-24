@@ -119,6 +119,4 @@ export type HostToWebview =
   /** Issue details for the side pane. */
   | { type: 'details'; details: IssueDetails }
   /** Select an issue and open its details. */
-  | { type: 'selectIssue'; issueId: string }
-  /** Short notification. */
-  | { type: 'notice'; message: string };
+  | { type: 'selectIssue'; issueId: string };

@@ -1,12 +1,13 @@
 <!--
   Collection header: title, sync status, refresh, undo, the list order and
-  columns of the table and the compact list, and the view switcher.
+  columns of the table, the compact list and the board, and the view switcher.
 -->
 <script lang="ts">
   import type { ViewMode } from '../../shared/types';
   import { app } from '../lib/app.svelte';
   import { formatTime, VIEW_LABELS } from '../lib/format';
   import { send } from '../lib/messages';
+  import BoardColumnMenu from './BoardColumnMenu.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -92,6 +93,8 @@
       {#if app.view.mode === 'table'}
         <ColumnMenu />
       {/if}
+    {:else if app.view.mode === 'board' && app.view.boardGroupBy === 'lists'}
+      <BoardColumnMenu />
     {/if}
 
     <div class="switcher" role="group" aria-label="View">

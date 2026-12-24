@@ -1,19 +1,6 @@
 /**
- * VS Code API Bridge for Svelte Webviews
- *
- * This module provides a Svelte 5 runes-based interface for communicating
- * between webview UI and the VS Code extension host.
- *
- * Usage:
- *   import { vscode, onMessage } from './stores/vscode.svelte';
- *
- *   // Send message to extension
- *   vscode.postMessage({ type: 'updateField', field: 'status', value: 'Done' });
- *
- *   // Listen for messages from extension
- *   onMessage((msg) => {
- *     if (msg.type === 'updateTask') { ... }
- *   });
+ * Bridge between the webview and the extension host: posting messages,
+ * persisted webview state and messages from the host.
  */
 
 export interface VsCodeMessage {
@@ -31,24 +18,15 @@ interface VsCodeApi {
 declare function acquireVsCodeApi(): VsCodeApi;
 
 /**
- * Get the VS Code API instance.
- * In production, this calls acquireVsCodeApi() (can only be called once).
- * In tests, this returns a mock implementation.
+ * Get the VS Code API instance. VS Code, and the Playwright mock, define
+ * acquireVsCodeApi(), which can only be called once.
  */
 function getVsCodeApi(): VsCodeApi {
-  // Check if we're in a VS Code webview context
   if (typeof acquireVsCodeApi === 'function') {
     return acquireVsCodeApi();
   }
 
-  // Fallback for standalone testing (Playwright/Vitest)
-  // The test harness should have installed a mock on window
-  const windowWithMock = window as unknown as { __vscodeMock?: VsCodeApi };
-  if (windowWithMock.__vscodeMock) {
-    return windowWithMock.__vscodeMock;
-  }
-
-  // Development fallback - log messages to console
+  // Development fallback (vite dev server) - log messages to console
   console.warn('[vscode.svelte.ts] No VS Code API available, using console fallback');
   return {
     postMessage: (message: VsCodeMessage) => {
@@ -122,18 +100,6 @@ function installMessageListener(): void {
 /**
  * Register a handler for messages from the extension host.
  * Returns an unsubscribe function.
- *
- * @example
- * import { onMessage } from './stores/vscode.svelte';
- *
- * const unsubscribe = onMessage((msg) => {
- *   if (msg.type === 'updateTask') {
- *     task = msg.task;
- *   }
- * });
- *
- * // Later, to clean up:
- * unsubscribe();
  */
 export function onMessage(handler: MessageHandler): () => void {
   installMessageListener();
@@ -142,45 +108,4 @@ export function onMessage(handler: MessageHandler): () => void {
   return () => {
     messageHandlers.delete(handler);
   };
-}
-
-/**
- * Send a message and wait for a response of a specific type.
- * Useful for request/response patterns.
- *
- * @example
- * const response = await requestMessage(
- *   { type: 'getTask', taskId: 'TASK-1' },
- *   'taskData',
- *   5000
- * );
- */
-export function requestMessage(
-  request: VsCodeMessage,
-  responseType: string,
-  timeout = 5000
-): Promise<VsCodeMessage> {
-  return new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`Timeout waiting for response type: ${responseType}`));
-    }, timeout);
-
-    const unsubscribe = onMessage((message) => {
-      if (message.type === responseType) {
-        clearTimeout(timeoutId);
-        unsubscribe();
-        resolve(message);
-      }
-    });
-
-    vscode.postMessage(request);
-  });
-}
-
-// For testing: allow resetting the singleton
-export function __resetForTesting(): void {
-  vsCodeApiInstance = null;
-  messageHandlers.clear();
-  isListenerInstalled = false;
 }

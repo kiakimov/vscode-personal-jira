@@ -16,6 +16,7 @@ import {
 } from '../../core/personal';
 import type { AuthService } from '../../jira/AuthService';
 import { JiraClient } from '../../jira/JiraClient';
+import { activate } from '../../extension';
 import { JiraPanel } from '../../providers/JiraPanel';
 import {
   NavigationTree,
@@ -330,6 +331,36 @@ describe('JiraPanel after an account change (R1)', () => {
   });
 });
 
+describe('showStorage command', () => {
+  it('copies the storage path', async () => {
+    const storage = mkdtempSync(path.join(tmpdir(), 'jira-personal-storage-'));
+    const handlers = new Map<string, () => Promise<void>>();
+    vi.mocked(vscode.commands.registerCommand).mockImplementation(((
+      command: string,
+      handler: () => Promise<void>
+    ) => {
+      handlers.set(command, handler);
+      return { dispose: vi.fn() };
+    }) as never);
+    (vscode.window as unknown as { createTreeView: unknown }).createTreeView = vi.fn(() => ({
+      visible: false,
+      dispose: vi.fn(),
+      onDidChangeVisibility: vi.fn(() => ({ dispose: vi.fn() })),
+    }));
+    const context = {
+      subscriptions: [] as Array<{ dispose(): void }>,
+      extensionUri: { fsPath: '/ext' },
+      globalStorageUri: { fsPath: storage },
+      secrets: { get: vi.fn(async () => undefined), store: vi.fn(), delete: vi.fn() },
+    };
+    await activate(context as never);
+    vi.mocked(vscode.window.showInformationMessage).mockResolvedValueOnce('Copy path' as never);
+    await handlers.get('jiraPersonal.showStorage')!();
+    expect(vscode.env.clipboard.writeText).toHaveBeenCalledWith(storage);
+    context.subscriptions.forEach((item) => item.dispose());
+  });
+});
+
 describe('NavigationTree', () => {
   function transfer(nodes: NavNode[]) {
     return { get: () => ({ value: nodes }), set: vi.fn() } as unknown as vscode.DataTransfer;
@@ -368,6 +399,13 @@ describe('NavigationTree', () => {
       '101',
     ]);
     expect(membershipsOf(app.store!.personal.current, today)).toEqual([]);
+    // The tree reads the new version of the data, not stale indexes.
+    expect(tree.getChildren({ type: 'container', id: later })).toEqual([
+      { type: 'issue', issueId: '101', containerId: later },
+    ]);
+    expect(tree.getChildren({ type: 'container', id: today })).toEqual([]);
+    expect(tree.getTreeItem({ type: 'container', id: later }).description).toBe('1');
+    expect(tree.getTreeItem({ type: 'container', id: today }).description).toBe('0');
   });
 
   it('emphasizes Notifications while it has entries', async () => {

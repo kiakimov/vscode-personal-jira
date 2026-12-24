@@ -22,17 +22,10 @@
   let dropColumn = $state<string | null>(null);
   let dropBefore = $state<string | null>(null);
   let altHeld = false;
-  let pickerOpen = $state(false);
-  let pickerRoot = $state<HTMLDivElement>();
 
   const view = $derived(app.view);
   const byLists = $derived(view.boardGroupBy === 'lists');
   const columns = $derived(app.payload?.board ?? []);
-  const pickable = $derived(
-    (app.payload?.containers ?? []).filter(
-      (container) => container.kind === 'list' || container.kind === 'folder'
-    )
-  );
 
   /** Visible cards of each column. Filters hide cards; order stays as the host sent it. */
   const cards = $derived(app.boardCards);
@@ -197,31 +190,16 @@
     openMenu(el, rect.left, rect.bottom, row, column);
   }
 
-  function toggleColumn(id: string) {
-    const current = view.boardColumns;
-    app.setView({
-      boardColumns: current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id],
-    });
-  }
-
   function windowKey(event: KeyboardEvent) {
     altHeld = event.altKey;
   }
 
-  function windowPointer(event: PointerEvent) {
-    if (pickerOpen && pickerRoot && !pickerRoot.contains(event.target as Node)) {
-      pickerOpen = false;
-    }
-  }
 </script>
 
 <svelte:window
   onkeydown={windowKey}
   onkeyup={windowKey}
   onblur={() => (altHeld = false)}
-  onpointerdown={windowPointer}
 />
 
 <div class="board-toolbar">
@@ -248,41 +226,6 @@
   </div>
 
   {#if byLists}
-    <div class="picker" bind:this={pickerRoot}>
-      <button
-        type="button"
-        class="tool"
-        aria-haspopup="true"
-        aria-expanded={pickerOpen}
-        data-testid="board-columns"
-        onclick={() => (pickerOpen = !pickerOpen)}
-      >
-        <Icon name="columns" size={12} />
-        Columns…
-      </button>
-      {#if pickerOpen}
-        <div class="popup" role="group" aria-label="Board columns" data-testid="board-columns-popup">
-          <p class="muted">{view.boardColumns.length ? 'Selected lists' : 'Default columns'}</p>
-          {#each pickable as container (container.id)}
-            <label class="option">
-              <input
-                type="checkbox"
-                checked={view.boardColumns.includes(container.id)}
-                onchange={() => toggleColumn(container.id)}
-              />
-              <span>{container.path}</span>
-            </label>
-          {:else}
-            <p class="muted">No lists yet</p>
-          {/each}
-          {#if view.boardColumns.length}
-            <button type="button" class="link" onclick={() => app.setView({ boardColumns: [] })}>
-              Use default columns
-            </button>
-          {/if}
-        </div>
-      {/if}
-    </div>
     <span class="muted hint">Drag to move · hold Alt/Option to add a copy</span>
   {:else}
     <span class="muted hint" data-testid="status-hint">{STATUS_HINT}</span>
@@ -395,7 +338,9 @@
       </div>
     </section>
   {:else}
-    <p class="muted empty">No board columns. Use “Columns…” to choose lists.</p>
+    <p class="muted empty">
+      {byLists ? 'No board columns. Use “Columns” in the header to choose lists.' : 'No issues.'}
+    </p>
   {/each}
 </div>
 
@@ -439,49 +384,6 @@
 
   .hint {
     font-size: 12px;
-  }
-
-  .picker {
-    position: relative;
-  }
-
-  .popup {
-    position: absolute;
-    z-index: 30;
-    top: 100%;
-    left: 0;
-    min-width: 240px;
-    max-height: 320px;
-    overflow: auto;
-    margin-top: 2px;
-    padding: 4px 0;
-    background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background));
-    border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
-    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
-  }
-
-  .popup p {
-    margin: 2px 8px;
-  }
-
-  .option {
-    display: flex;
-    gap: 6px;
-    padding: 1px 8px;
-    cursor: pointer;
-  }
-
-  .option:hover {
-    background: var(--vscode-list-hoverBackground);
-  }
-
-  .link {
-    margin: 4px 8px;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    color: var(--vscode-textLink-foreground);
-    cursor: pointer;
   }
 
   .board {

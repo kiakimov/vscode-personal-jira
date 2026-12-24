@@ -146,3 +146,30 @@ test('the board count includes the cards of other lists', async ({ page }) => {
   await page.getByTestId('filter-text').fill('Later item');
   await expect(page.getByTestId('filter-count')).toHaveText('1 of 6');
 });
+
+test('the board Columns button sits in the header while the board is grouped by lists', async ({
+  page,
+}) => {
+  await openJira(page, boardPayload());
+  const button = page.locator('header').getByTestId('board-columns');
+  await expect(button).toBeVisible();
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('board-columns-popup')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('board-columns-popup')).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await page.getByTestId('group-status').click();
+  await expect(page.getByTestId('board-columns')).toHaveCount(0);
+});
+
+test('the board Columns menu stays inside a narrow window', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 300 });
+  await openJira(page, boardPayload());
+  await page.getByTestId('board-columns').click();
+  const box = (await page.getByTestId('board-columns-popup').boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  expect(box.y + box.height).toBeLessThanOrEqual(300);
+});

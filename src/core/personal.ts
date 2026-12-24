@@ -144,9 +144,12 @@ export function assertValidTree(doc: PersonalDoc): void {
 
 /** Children of a parent in manual order. */
 export function childrenOf(doc: PersonalDoc, parentId: string | null): Container[] {
-  return doc.containers
-    .filter((container) => container.parentId === parentId)
-    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  return doc.containers.filter((container) => container.parentId === parentId).sort(byManualOrder);
+}
+
+/** Manual order of sibling containers; equal orders fall back to the name. */
+export function byManualOrder(a: Container, b: Container): number {
+  return a.order - b.order || a.name.localeCompare(b.name);
 }
 
 /** Path of a container, for example "Work / Today". */
