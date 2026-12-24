@@ -25,12 +25,17 @@ async function hasIntegratedBrowser(): Promise<boolean> {
   return browserAvailable;
 }
 
-/** Path of an issue page, for example /browse/ABC-123. Keys have no glob characters. */
-const ISSUE_PATH = /^\/browse\/([A-Z][A-Z0-9_]+-\d+)$/i;
+/**
+ * Path of an issue page, for example /browse/ABC-123 or /jira/browse/ABC-123.
+ * Keys have no glob characters.
+ */
+const ISSUE_PATH = /^(?:\/jira)?\/browse\/([A-Z][A-Z0-9_]+-\d+)$/i;
 
 /**
- * Page of an issue on the Jira site, as a URL without query, or undefined for
- * any other link. The path is checked decoded, as VS Code compares it.
+ * Tab filter of an issue page on the Jira site, or undefined for any other
+ * link. Jira Cloud redirects /browse/KEY to /jira/browse/KEY, so the filter
+ * matches both paths and no other page. The path is checked decoded, as VS
+ * Code compares it, and the key in upper case, as Jira shows it.
  */
 function issuePage(target: URL, siteUrl: string | undefined): string | undefined {
   if (!siteUrl || target.origin !== new URL(siteUrl).origin) {
@@ -43,7 +48,7 @@ function issuePage(target: URL, siteUrl: string | undefined): string | undefined
     return undefined;
   }
   const key = ISSUE_PATH.exec(path)?.[1];
-  return key ? `${target.origin}/browse/${key}` : undefined;
+  return key ? `${target.origin}/{browse,jira/browse}/${key.toUpperCase()}` : undefined;
 }
 
 /**

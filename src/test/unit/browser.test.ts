@@ -20,13 +20,15 @@ describe('openLink', () => {
   it('opens each issue in its own tab and shows an open issue again', async () => {
     await openLink(`${SITE}/browse/ALPHA-1`, SITE);
     await openLink(`${SITE}/browse/ALPHA-2?focusedCommentId=5`, SITE);
+    await openLink(`${SITE}/jira/browse/alpha-3`, SITE);
+    // Jira Cloud redirects /browse/KEY to /jira/browse/KEY; the filter matches both.
     expect(vi.mocked(vscode.commands.executeCommand).mock.calls).toEqual([
       [
         INTEGRATED_BROWSER_COMMAND,
         {
           url: `${SITE}/browse/ALPHA-1`,
           openToSide: false,
-          reuseUrlFilter: `${SITE}/browse/ALPHA-1`,
+          reuseUrlFilter: `${SITE}/{browse,jira/browse}/ALPHA-1`,
         },
       ],
       [
@@ -34,7 +36,15 @@ describe('openLink', () => {
         {
           url: `${SITE}/browse/ALPHA-2?focusedCommentId=5`,
           openToSide: false,
-          reuseUrlFilter: `${SITE}/browse/ALPHA-2`,
+          reuseUrlFilter: `${SITE}/{browse,jira/browse}/ALPHA-2`,
+        },
+      ],
+      [
+        INTEGRATED_BROWSER_COMMAND,
+        {
+          url: `${SITE}/jira/browse/alpha-3`,
+          openToSide: false,
+          reuseUrlFilter: `${SITE}/{browse,jira/browse}/ALPHA-3`,
         },
       ],
     ]);
@@ -47,6 +57,7 @@ describe('openLink', () => {
     for (const url of [
       `${SITE}/jira/software/projects/A/boards/1?selectedIssue=ALPHA-1`,
       `${SITE}/browse/%2A`,
+      `${SITE}/other/browse/ALPHA-1`,
       'https://docs.example.com/document?id=1',
       'https://other.example.com/browse/ALPHA-1',
     ]) {

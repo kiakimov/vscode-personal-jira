@@ -523,12 +523,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         : undefined;
   };
   schedule();
+
+  // Showing the sidebar, for example with its Activity Bar icon, also shows the
+  // editor tab: Notifications while there are unread changes, otherwise the
+  // open tab as it is, or Inbox. The sidebar that VS Code restores at startup
+  // opens nothing. VS Code reports the restored sidebar while the extension
+  // starts, the same way as a click that activates the extension; only a hide
+  // and a new show during the start are surely the user's, and they count once
+  // the start is over.
+  let started = false;
+  let hiddenDuringStart = false;
+  let shownDuringStart = false;
+  const showTabForSidebar = () => {
+    const doc = app.store?.personal.current;
+    if (!doc) {
+      return;
+    }
+    if (app.updatesEnabled && unreadUpdateCount(doc) > 0) {
+      panel.show('updated', undefined, true);
+    } else if (!panel.revealOpen()) {
+      panel.show('inbox', undefined, true);
+    }
+  };
+
   context.subscriptions.push(
     { dispose: () => timer && clearInterval(timer) },
     // The extension starts with VS Code; a view opened later shows fresh data.
     treeView.onDidChangeVisibility((event) => {
-      if (event.visible) {
-        void app.refreshIfDue();
+      if (!event.visible) {
+        hiddenDuringStart ||= !started;
+        return;
+      }
+      void app.refreshIfDue();
+      if (started) {
+        showTabForSidebar();
+      } else if (hiddenDuringStart) {
+        shownDuringStart = true;
       }
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
@@ -540,6 +570,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   await app.start();
+  started = true;
+  if (shownDuringStart && treeView.visible) {
+    showTabForSidebar();
+  }
 }
 
 export function deactivate(): void {

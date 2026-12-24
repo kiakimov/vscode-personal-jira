@@ -79,16 +79,17 @@ export class JiraPanel implements vscode.Disposable {
   /**
    * Shows a collection in the tab.
    *
-   * @param collectionId Collection to show.
-   * @param issueId      Issue to select, if any.
+   * @param collectionId  Collection to show.
+   * @param issueId       Issue to select, if any.
+   * @param preserveFocus Keep the focus where it is, for example in the sidebar.
    */
-  show(collectionId: CollectionId, issueId?: string): void {
+  show(collectionId: CollectionId, issueId?: string, preserveFocus = false): void {
     this.collectionId = collectionId;
     const created = !this.panel;
     if (!this.panel) {
-      this.create();
+      this.create(preserveFocus);
     } else {
-      this.panel.reveal(undefined, false);
+      this.panel.reveal(undefined, preserveFocus);
     }
     this.postCollection();
     if (this.collectionId === 'search') {
@@ -102,14 +103,28 @@ export class JiraPanel implements vscode.Disposable {
     }
   }
 
+  /**
+   * Brings the open tab to the front with its current collection and keeps
+   * the focus where it is.
+   *
+   * @returns False when no tab is open.
+   */
+  revealOpen(): boolean {
+    if (!this.panel) {
+      return false;
+    }
+    this.panel.reveal(undefined, true);
+    return true;
+  }
+
   /** Issue to select once a new page is ready. */
   private pendingSelection: string | undefined;
 
-  private create(): void {
+  private create(preserveFocus: boolean): void {
     const panel = vscode.window.createWebviewPanel(
       'jiraPersonal.panel',
       'Jira Personal',
-      vscode.ViewColumn.Active,
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus },
       {
         enableScripts: true,
         localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview')],

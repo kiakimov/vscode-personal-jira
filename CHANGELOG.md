@@ -25,7 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The sidebar view title is just "Jira Personal".
 - Settings `jiraPersonal.notifications.enabled` and `jiraPersonal.notifications.showPopups`.
 - Windows of one profile share automatic refreshes: the timer and the start-up refresh run in only one window per interval, so more windows do not send more Jira requests. Manual refreshes and JQL changes still refresh at once.
-- Open Jira and content links in the VS Code integrated browser as an editor tab without a split (VS Code places it, by default in the active editor group). Each issue and link gets its own tab; an issue page that is already open is shown in its tab.
+- Open Jira and content links in the VS Code integrated browser as an editor tab without a split (VS Code places it, by default in the active editor group). Each issue and link gets its own tab; an issue page that is already open is shown in its tab, also after Jira moved it to /jira/browse/KEY.
+- Showing the Jira Personal sidebar (for example with its activity bar icon) shows the editor tab: Notifications while there are unread entries, otherwise the open tab as it is, or Inbox. The focus stays in the sidebar; the sidebar restored at VS Code start opens nothing.
 - New Jira-style extension and activity bar icons (original artwork, not the Atlassian logo).
 - Start Jira Personal as a separate project: new extension ID `kiakimov.vscode-personal-jira`, repository links and README.
 

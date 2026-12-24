@@ -4,7 +4,9 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { JiraPersonal } from '../../app/JiraPersonal';
+import { emptyDoc } from '../../core/personal';
 import { activate } from '../../extension';
+import { JiraPanel } from '../../providers/JiraPanel';
 
 const manifest = JSON.parse(
   readFileSync(path.join(__dirname, '../../../package.json'), 'utf8')
@@ -64,7 +66,13 @@ describe('background refresh', () => {
   const originalConfig = config.getMockImplementation();
   const disposers: Array<() => void> = [];
 
-  async function activateWith(settings: Record<string, unknown>) {
+  /**
+   * Activates the extension.
+   *
+   * @param settings   Values of the jiraPersonal settings.
+   * @param duringStart Sidebar visibility changes that VS Code reports while the extension starts.
+   */
+  async function activateWith(settings: Record<string, unknown>, duringStart?: boolean[]) {
     const storage = mkdtempSync(path.join(tmpdir(), 'jira-personal-timer-'));
     let onVisibility: ((event: { visible: boolean }) => void) | undefined;
     const treeView = {
@@ -83,6 +91,15 @@ describe('background refresh', () => {
         }) as never
     );
     const refresh = vi.spyOn(JiraPersonal.prototype, 'refreshIfDue').mockResolvedValue();
+    const setVisible = (visible: boolean) => {
+      treeView.visible = visible;
+      onVisibility?.({ visible });
+    };
+    if (duringStart) {
+      vi.spyOn(JiraPersonal.prototype, 'start').mockImplementation(async () => {
+        duringStart.forEach(setVisible);
+      });
+    }
     const context = {
       subscriptions: [] as Array<{ dispose(): void }>,
       extensionUri: { fsPath: '/ext' },
@@ -94,10 +111,8 @@ describe('background refresh', () => {
     return {
       refresh,
       treeView,
-      show: () => {
-        treeView.visible = true;
-        onVisibility?.({ visible: true });
-      },
+      show: () => setVisible(true),
+      hide: () => setVisible(false),
     };
   }
 
@@ -128,6 +143,114 @@ describe('background refresh', () => {
     treeView.visible = true;
     vi.advanceTimersByTime(5 * 60_000);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  /** Signs in with a synthetic personal document that has the given unread changes. */
+  function signedIn(unread: number) {
+    const doc = emptyDoc();
+    for (let index = 0; index < unread; index++) {
+      doc.updates[String(index)] = { unread: true } as never;
+    }
+    vi.spyOn(JiraPersonal.prototype, 'store', 'get').mockReturnValue({
+      personal: { current: doc },
+    } as never);
+  }
+
+  /** Records the editor tabs that the extension creates. */
+  function tabs() {
+    const reveal = vi.fn();
+    const create = vi.mocked(vscode.window.createWebviewPanel);
+    create.mockReset();
+    create.mockImplementation(
+      () =>
+        ({
+          webview: {
+            cspSource: 'vscode-resource:',
+            asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+            postMessage: vi.fn(async () => true),
+            onDidReceiveMessage: vi.fn(() => ({ dispose: vi.fn() })),
+            html: '',
+          },
+          visible: true,
+          reveal,
+          onDidDispose: vi.fn(),
+          dispose: vi.fn(),
+        }) as never
+    );
+    return { create, reveal, show: vi.spyOn(JiraPanel.prototype, 'show') };
+  }
+
+  it('shows Notifications in the tab when the sidebar opens with unread changes', async () => {
+    const tab = tabs();
+    const sidebar = await activateWith({ refreshIntervalMinutes: 0 });
+    signedIn(2);
+    sidebar.show();
+    expect(tab.show).toHaveBeenLastCalledWith('updated', undefined, true);
+    // A new tab keeps the focus in the sidebar.
+    expect(tab.create).toHaveBeenCalledWith(
+      'jiraPersonal.panel',
+      'Jira Personal',
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
+      expect.anything()
+    );
+
+    sidebar.hide();
+    sidebar.show();
+    expect(tab.create).toHaveBeenCalledTimes(1);
+    expect(tab.reveal).toHaveBeenLastCalledWith(undefined, true);
+  });
+
+  it('shows the open tab as it is, or Inbox, when the sidebar opens without unread changes', async () => {
+    const tab = tabs();
+    const sidebar = await activateWith({ refreshIntervalMinutes: 0 });
+    signedIn(0);
+    sidebar.show();
+    expect(tab.show).toHaveBeenLastCalledWith('inbox', undefined, true);
+    expect(tab.create).toHaveBeenCalledTimes(1);
+
+    sidebar.hide();
+    sidebar.show();
+    // The open tab is only brought to the front, with its collection.
+    expect(tab.show).toHaveBeenCalledTimes(1);
+    expect(tab.create).toHaveBeenCalledTimes(1);
+    expect(tab.reveal).toHaveBeenLastCalledWith(undefined, true);
+  });
+
+  it('shows Inbox when Notifications are off, even with unread changes', async () => {
+    const tab = tabs();
+    const sidebar = await activateWith({
+      refreshIntervalMinutes: 0,
+      'notifications.enabled': false,
+    });
+    signedIn(2);
+    sidebar.show();
+    expect(tab.show).toHaveBeenLastCalledWith('inbox', undefined, true);
+  });
+
+  it('opens no tab for the sidebar that VS Code restores at startup', async () => {
+    const tab = tabs();
+    signedIn(2);
+    const sidebar = await activateWith({ refreshIntervalMinutes: 0 }, [true]);
+    expect(tab.show).not.toHaveBeenCalled();
+
+    sidebar.hide();
+    sidebar.show();
+    expect(tab.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the tab after the start when the sidebar was hidden and shown during the start', async () => {
+    const tab = tabs();
+    signedIn(2);
+    await activateWith({ refreshIntervalMinutes: 0 }, [true, false, true]);
+    expect(tab.show).toHaveBeenCalledTimes(1);
+    expect(tab.show).toHaveBeenLastCalledWith('updated', undefined, true);
+  });
+
+  it('opens no tab when the sidebar was shown and hidden again during the start', async () => {
+    const tab = tabs();
+    signedIn(2);
+    await activateWith({ refreshIntervalMinutes: 0 }, [true, false, true, false]);
+    expect(tab.show).not.toHaveBeenCalled();
   });
 
   it('checks for fresh data when the sidebar opens', async () => {
