@@ -24,8 +24,21 @@ export interface FakeIssue {
   /** Creation time. Default: 2026-11-01. */
   created?: string;
   description?: unknown;
-  comments?: Array<{ id: string; author: string; text: string }>;
+  /** Comments, oldest first. */
+  comments?: FakeComment[];
   sprint?: string;
+}
+
+/** A comment of a fake issue. */
+export interface FakeComment {
+  id: string;
+  /** Author display name. */
+  author: string;
+  /** Author account ID. */
+  authorId?: string;
+  text: string;
+  /** Creation time. Default: 2026-12-02 10:00. */
+  created?: string;
 }
 
 /** Options of the fake. */
@@ -222,15 +235,19 @@ export class FakeJira {
       if (issueMatch[2]) {
         const comments = (issue.comments ?? []).map((comment) => ({
           id: comment.id,
-          author: { displayName: comment.author },
-          created: '2026-12-02T10:00:00.000+0000',
+          author: { displayName: comment.author, accountId: comment.authorId },
+          created: comment.created ?? '2026-12-02T10:00:00.000+0000',
           body: {
             type: 'doc',
             version: 1,
             content: [{ type: 'paragraph', content: [{ type: 'text', text: comment.text }] }],
           },
         }));
-        return this.ok({ comments: [...comments].reverse(), total: comments.length });
+        const limit = Number(request.query?.maxResults ?? comments.length);
+        return this.ok({
+          comments: [...comments].reverse().slice(0, limit),
+          total: comments.length,
+        });
       }
       return this.ok(this.json(issue));
     }
@@ -248,9 +265,10 @@ export class FakeJira {
   change(
     issueId: string,
     patch: Partial<FakeIssue>,
-    item: { field: string; from?: string; to?: string },
+    item: { field: string; custom?: boolean; from?: string; to?: string },
     at: string,
-    author = 'acc-colleague'
+    author = 'acc-colleague',
+    app = false
   ): void {
     const issue = this.issues.get(issueId)!;
     Object.assign(issue, patch, { updated: at });
@@ -261,10 +279,25 @@ export class FakeJira {
       author: {
         accountId: author,
         displayName: author === this.me ? 'Me Example' : `User ${author}`,
+        ...(app ? { accountType: 'app' } : {}),
       },
-      items: [{ field: item.field, fromString: item.from ?? null, toString: item.to ?? null }],
+      items: [
+        {
+          field: item.field,
+          fieldtype: item.custom ? 'custom' : 'jira',
+          fromString: item.from ?? null,
+          toString: item.to ?? null,
+        },
+      ],
     });
     this.histories.set(issueId, list);
+  }
+
+  /** Adds a comment like a user in Jira would: the comment and the update time, no history entry. */
+  comment(issueId: string, comment: Omit<FakeComment, 'created'>, at: string): void {
+    const issue = this.issues.get(issueId)!;
+    issue.comments = [...(issue.comments ?? []), { ...comment, created: at }];
+    issue.updated = at;
   }
 
   /** Requests that are not reads. Used to prove that Jira stays unchanged. */

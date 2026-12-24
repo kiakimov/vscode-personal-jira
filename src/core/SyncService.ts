@@ -10,15 +10,25 @@
 import { randomUUID } from 'node:crypto';
 import { JiraError, type ChangeHistory, type JiraClient } from '../jira/JiraClient';
 import { parseQuery } from '../jira/query';
+import type { CommentNote } from '../jira/mapping';
 import type { IssueSnapshot, SyncInfo } from '../shared/types';
 import { markUnavailable, mergeIssues, type CacheDoc, type CachedQuery } from '../store/cache';
 import type { ProfileStore } from '../store/ProfileStore';
-import { detectChanges, timeOf } from './changes';
+import { commentCandidates, detectChanges, timeOf } from './changes';
 import { ASSIGNED_QUERY, CollectionBuilder, INVOLVED_QUERY, smartQueryId } from './collections';
 import { deliverChangeBatch } from './personal';
 
 /** Issues whose change history is read per refresh. Others use snapshot differences. */
 const MAX_HISTORY_ISSUES = 200;
+
+/**
+ * Issues whose latest comments are read per refresh, to tell comments from
+ * other changes. Others keep the generic entry.
+ */
+const MAX_COMMENT_ISSUES = 20;
+
+/** Comment requests that run at the same time. */
+const COMMENT_PARALLEL = 5;
 
 /** How long a refresh lease blocks automatic refreshes of other windows. */
 const LEASE_MS = 2 * 60_000;
@@ -328,6 +338,16 @@ export class SyncService {
             new Set([...newlyAssigned, ...newlyInvolved])
           )
         : new Map<string, ChangeHistory[]>();
+      const comments =
+        watching && before.baseline
+          ? await this.loadComments(
+              commentCandidates(
+                before.baseline,
+                unique.filter((issue) => inScope(issue.id)),
+                histories
+              )
+            )
+          : new Map<string, CommentNote[]>();
 
       await this.store.cache.update((cache) => {
         // Compare with the baseline on disk. Another window may have stored newer
@@ -352,6 +372,7 @@ export class SyncService {
             newlyAssigned: newlyAssigned.filter((id) => !assignedOnDisk.has(id)),
             newlyInvolved: newlyInvolved.filter((id) => !involvedOnDisk.has(id)),
             histories,
+            comments,
             myAccountId: this.store.identity.accountId,
             now: fetchedAt,
           });
@@ -489,6 +510,32 @@ export class SyncService {
       // Without histories the snapshot difference still shows what changed.
       return new Map();
     }
+  }
+
+  /**
+   * Loads the latest comments of issues that may have changed by a comment.
+   * An issue whose comments fail to load keeps the generic entry.
+   */
+  private async loadComments(issueIds: string[]): Promise<Map<string, CommentNote[]>> {
+    const result = new Map<string, CommentNote[]>();
+    const ids = issueIds.slice(0, MAX_COMMENT_ISSUES);
+    if (ids.length) {
+      this.setStatus({ progress: `Loading comments of ${ids.length} issues` });
+    }
+    for (let start = 0; start < ids.length; start += COMMENT_PARALLEL) {
+      await Promise.all(
+        ids.slice(start, start + COMMENT_PARALLEL).map(async (id) => {
+          try {
+            result.set(id, await this.client.recentComments(id));
+          } catch (error) {
+            if (error instanceof JiraError && error.kind === 'auth') {
+              throw error;
+            }
+          }
+        })
+      );
+    }
+    return result;
   }
 
   /**

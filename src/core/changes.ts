@@ -2,12 +2,15 @@
  * Detects what changed in Jira issues between two refreshes.
  *
  * The change history of Jira is the main source. When it is not available,
- * the difference between the old and the new snapshot is used. An issue whose
- * "updated" time moved without any visible difference gets a generic entry,
- * because comments do not appear in the change history.
+ * the difference between the old and the new snapshot is used. Comments do
+ * not appear in the change history: the latest comments of an issue, when
+ * loaded, show them. An issue whose "updated" time moved without any known
+ * reason gets a generic entry.
  */
 import type { ChangeHistory } from '../jira/JiraClient';
+import type { CommentNote } from '../jira/mapping';
 import type { IssueChange, IssueSnapshot } from '../shared/types';
+import { COMMENT_EVENT_PREFIX } from '../shared/updates';
 
 /** Longest value text kept for one change. */
 const VALUE_LIMIT = 120;
@@ -64,6 +67,11 @@ export interface ChangeInput {
   involvedSince?: string;
   /** Complete change histories by issue ID, if they were loaded. */
   histories: Map<string, ChangeHistory[]>;
+  /**
+   * Latest comments by issue ID, newest first, for the issues of
+   * {@link commentCandidates} that were loaded. Other issues keep the generic entry.
+   */
+  comments?: Map<string, CommentNote[]>;
   /** Account ID of the signed-in user. */
   myAccountId?: string;
   /** Refresh time (ISO 8601), for events without a Jira time. */
@@ -134,8 +142,61 @@ function historyBetween(
   });
 }
 
-/** Changes from history entries, without ignored fields. */
-function historyChanges(entries: ChangeHistory[], myAccountId?: string): IssueChange[] {
+/** Shortest compared text below which two texts must be equal, not only start the same. */
+const MIN_PREFIX = 20;
+
+/** Compared start of two texts, in letters and digits. */
+const PREFIX = 100;
+
+/**
+ * Letters and digits of a text in lower case, without mentions and wiki
+ * markup. An automation rule writes a comment as wiki text ("[~accountid:…]",
+ * "[text|url]", "{code}"), the REST API returns it as ADF.
+ */
+function textKey(value: string): string {
+  return value
+    .replace(/\[~[^\]]*\]/g, ' ')
+    .replace(/\[([^|\]]*)\|[^\]]*\]/g, '$1')
+    .replace(/\{[a-z]+(?::[^}]*)?\}/gi, ' ')
+    .replace(/![^!\s]+!/g, ' ')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/** True when a field value (as a text key) is a copy of a comment text, possibly cut. */
+function sameText(a: string, comment: string): boolean {
+  const b = textKey(comment);
+  const length = Math.min(PREFIX, a.length, b.length);
+  if (length === 0) {
+    return false;
+  }
+  return length < MIN_PREFIX ? a === b : a.slice(0, length) === b.slice(0, length);
+}
+
+/**
+ * True for a custom field that an app (an automation rule) filled with the
+ * text of a comment written before. The comment itself is the news, or no news
+ * when it is your own. Jira fields such as the status are never copies.
+ */
+function copiesComment(
+  history: ChangeHistory,
+  item: ChangeHistory['items'][number],
+  comments: CommentNote[] | undefined
+): boolean {
+  if (!history.fromApp || !item.custom || !item.to || !comments) {
+    return false;
+  }
+  const at = timeOf(history.created);
+  const key = textKey(item.to);
+  return comments.some((comment) => timeOf(comment.created) <= at && sameText(key, comment.bare));
+}
+
+/** Changes from history entries, without ignored fields and copies of comments. */
+function historyChanges(
+  entries: ChangeHistory[],
+  myAccountId?: string,
+  comments?: CommentNote[]
+): IssueChange[] {
   return entries.flatMap((history) =>
     IGNORED_AUTHOR.test(history.author ?? '')
       ? []
@@ -143,16 +204,72 @@ function historyChanges(entries: ChangeHistory[], myAccountId?: string): IssueCh
           // Numbered without Rank only, as in older versions, so recorded IDs stay the same.
           .filter((item) => item.field.toLowerCase() !== 'rank')
           .map((item, index) => ({
-            id: `h:${history.id}:${index}`,
-            at: toUtc(history.created),
-            ...(history.author ? { author: history.author } : {}),
-            ...(myAccountId && history.authorId === myAccountId ? { byMe: true } : {}),
-            field: item.field,
-            from: short(item.from),
-            to: short(item.to),
+            change: {
+              id: `h:${history.id}:${index}`,
+              at: toUtc(history.created),
+              ...(history.author ? { author: history.author } : {}),
+              ...(myAccountId && history.authorId === myAccountId ? { byMe: true } : {}),
+              field: item.field,
+              from: short(item.from),
+              to: short(item.to),
+            },
+            copy: copiesComment(history, item, comments),
           }))
-          .filter(isNews)
+          .filter(({ change, copy }) => !copy && isNews(change))
+          .map(({ change }) => change)
   );
+}
+
+/**
+ * Comments between the two snapshots, like {@link historyBetween}: a comment
+ * that the new snapshot does not show yet is left for the next refresh, so a
+ * dismissed comment does not come back.
+ */
+function newComments(
+  comments: CommentNote[],
+  before: IssueSnapshot,
+  after: IssueSnapshot
+): CommentNote[] {
+  const from = timeOf(before.updated);
+  const to = timeOf(after.updated);
+  return comments.filter((comment) => {
+    const at = timeOf(comment.created);
+    return (Number.isNaN(from) || at > from) && (Number.isNaN(to) || at <= to);
+  });
+}
+
+/** Event of a comment of someone else, for example "Comment by Bob: noted". */
+function commentEvent(comment: CommentNote): IssueChange {
+  return {
+    id: `${COMMENT_EVENT_PREFIX}${comment.id}`,
+    at: toUtc(comment.created),
+    ...(comment.author ? { author: comment.author } : {}),
+    field: 'Comment',
+    to: short(comment.text),
+  };
+}
+
+/**
+ * Issues whose news may come from comments: the update time moved, and the
+ * history between the snapshots is empty (a comment leaves no entry) or has
+ * an entry of an app, such as an automation rule that copies a comment into a
+ * field. Their latest comments explain the change.
+ */
+export function commentCandidates(
+  previous: Record<string, IssueSnapshot>,
+  fresh: IssueSnapshot[],
+  histories: Map<string, ChangeHistory[]>
+): string[] {
+  return fresh
+    .filter((issue) => {
+      const before = previous[issue.id];
+      if (!before || before.unavailable || timeOf(before.updated) === timeOf(issue.updated)) {
+        return false;
+      }
+      const entries = historyBetween(histories.get(issue.id) ?? [], before, issue);
+      return entries.length === 0 || entries.some((entry) => entry.fromApp);
+    })
+    .map((issue) => issue.id);
 }
 
 /**
@@ -222,13 +339,18 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
       const window = history
         ? historyBetween(history, before ?? { ...issue, updated: since }, issue)
         : [];
+      const comments = input.comments?.get(issue.id);
       // The issue entered the query only through your own changes (you assigned
       // it to yourself, reopened it): that is not news. Without history the
-      // reason is unknown and the event stays.
+      // reason is unknown and the event stays. A copy of a comment by an
+      // automation rule is not a change of someone else.
       const meaningful = window.filter(
         (entry) =>
           !IGNORED_AUTHOR.test(entry.author ?? '') &&
-          entry.items.some((item) => !IGNORED_FIELDS.has(item.field.toLowerCase()))
+          entry.items.some(
+            (item) =>
+              !IGNORED_FIELDS.has(item.field.toLowerCase()) && !copiesComment(entry, item, comments)
+          )
       );
       const ownOnly =
         Boolean(input.myAccountId) &&
@@ -240,7 +362,7 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
       if (!before) {
         // Changes between the creation (or the previous refresh) and this snapshot.
         if (since) {
-          add(issue.id, historyChanges(window, input.myAccountId));
+          add(issue.id, historyChanges(window, input.myAccountId, comments));
         }
         continue;
       }
@@ -260,21 +382,27 @@ export function detectChanges(input: ChangeInput): Record<string, IssueChange[]>
     }
     const history = input.histories.get(issue.id);
     const entries = history ? historyBetween(history, before, issue) : [];
-    const fromHistory = historyChanges(entries, input.myAccountId);
-    if (fromHistory.length) {
-      add(issue.id, fromHistory);
-    } else if (entries.length === 0 && fromSnapshot.length) {
-      // Without history entries the snapshot shows what changed. Entries that
-      // were all ignored (for example a due date set by Tempo) are not news.
-      add(issue.id, fromSnapshot);
-    } else if (entries.length === 0) {
-      // The update time moved, but the history has nothing: for example a comment.
+    const comments = input.comments?.get(issue.id);
+    const written = comments ? newComments(comments, before, issue) : [];
+    const fromHistory = historyChanges(entries, input.myAccountId, comments);
+    // Without history entries the snapshot shows what changed. Entries that
+    // were all ignored (for example a due date set by Tempo) are not news.
+    const fromFields = entries.length ? fromHistory : fromSnapshot;
+    const fromComments = written
+      .filter((comment) => !input.myAccountId || comment.authorId !== input.myAccountId)
+      .map(commentEvent);
+    const news = [...fromFields, ...fromComments].sort((a, b) => timeOf(a.at) - timeOf(b.at));
+    if (news.length) {
+      add(issue.id, news);
+    } else if (entries.length === 0 && written.length === 0) {
+      // The update time moved without a known reason: for example a comment
+      // when the comments were not loaded, or an attachment.
       add(issue.id, [
         { id: `o:${issue.id}:${at}`, at, field: 'Other change (for example a comment)' },
       ]);
     }
-    // Otherwise the history only has ignored changes, such as your own, Rank,
-    // logged work or Tempo updates.
+    // Otherwise only your own comments, or changes that are not news: your
+    // own, Rank, logged work, Tempo updates or copies of comments.
   }
 
   for (const issueId of input.missing) {

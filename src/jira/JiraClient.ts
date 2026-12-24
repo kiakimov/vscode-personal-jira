@@ -5,7 +5,14 @@
  * another Jira deployment without changes in the rest of the extension.
  */
 import type { IssueComment, IssueSnapshot, JiraUser, RichBlock } from '../shared/types';
-import { LIST_FIELDS, adfToBlocks, toComments, toSnapshot } from './mapping';
+import {
+  LIST_FIELDS,
+  adfToBlocks,
+  toCommentNotes,
+  toComments,
+  toSnapshot,
+  type CommentNote,
+} from './mapping';
 import {
   assertReadOnlyRequest,
   type JiraRequest,
@@ -57,8 +64,10 @@ export interface ChangeHistory {
   authorId?: string;
   /** Author display name. */
   author?: string;
-  /** Changed fields. */
-  items: Array<{ field: string; from?: string; to?: string }>;
+  /** True when an app made the change, for example an automation rule. */
+  fromApp?: boolean;
+  /** Changed fields. Custom marks a custom field, not a Jira field such as the status. */
+  items: Array<{ field: string; custom?: boolean; from?: string; to?: string }>;
 }
 
 /** Issues per change history request. */
@@ -97,6 +106,7 @@ function toHistory(raw: unknown): ChangeHistory | undefined {
         : undefined;
       return {
         field: typeof item?.field === 'string' ? item.field : '',
+        ...(item?.fieldtype === 'custom' ? { custom: true } : {}),
         from: typeof item?.fromString === 'string' ? item.fromString : undefined,
         to: typeof to === 'string' ? to : undefined,
       };
@@ -107,6 +117,7 @@ function toHistory(raw: unknown): ChangeHistory | undefined {
     created,
     authorId: typeof author.accountId === 'string' ? author.accountId : undefined,
     author: typeof author.displayName === 'string' ? author.displayName : undefined,
+    ...(author.accountType === 'app' ? { fromApp: true } : {}),
     items,
   };
 }
@@ -149,6 +160,9 @@ const BULK_SIZE = 100;
 
 /** Comments loaded for the detail pane. */
 const COMMENT_LIMIT = 50;
+
+/** Latest comments loaded to explain a change of an issue. */
+const RECENT_COMMENT_LIMIT = 10;
 
 /** Parses a Retry-After header to milliseconds. */
 export function retryAfterMs(header: string | undefined, now: Date): number | undefined {
@@ -444,5 +458,18 @@ export class JiraClient {
       commentTotal:
         typeof comments?.total === 'number' ? comments.total : toComments(comments).length,
     };
+  }
+
+  /**
+   * Reads the latest comments of one issue as text, newest first. Comments are
+   * not in the change history, so Notifications reads them separately.
+   */
+  async recentComments(issueId: string): Promise<CommentNote[]> {
+    const comments = await this.request({
+      method: 'GET',
+      path: `/rest/api/3/issue/${encodeURIComponent(issueId)}/comment`,
+      query: { orderBy: '-created', maxResults: String(RECENT_COMMENT_LIMIT) },
+    });
+    return toCommentNotes(comments);
   }
 }

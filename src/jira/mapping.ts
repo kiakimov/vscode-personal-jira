@@ -253,6 +253,96 @@ export function adfToBlocks(document: unknown): RichBlock[] {
   return toBlocks(asObject(document)?.content);
 }
 
+/** A comment as text, to explain a change of an issue in Notifications. */
+export interface CommentNote {
+  /** Comment ID. */
+  id: string;
+  /** Creation time (ISO 8601). */
+  created: string;
+  /** Author account ID. */
+  authorId?: string;
+  /** Author display name. */
+  author?: string;
+  /** Text with mentions such as "@Bob", blocks separated by spaces. */
+  text: string;
+  /** Text without mentions, to compare with a field that an automation rule filled. */
+  bare: string;
+}
+
+/**
+ * ADF nodes whose children are separate blocks of text. Paragraphs, headings
+ * and code hold inline text, which is joined without spaces.
+ */
+const TEXT_BLOCKS = new Set([
+  'doc',
+  'bulletList',
+  'orderedList',
+  'listItem',
+  'blockquote',
+  'panel',
+  'table',
+  'tableRow',
+  'tableHeader',
+  'tableCell',
+]);
+
+/** Text of an ADF subtree with spaces between blocks; mentions are kept or dropped. */
+function adfText(node: unknown, mentions: boolean): string {
+  const object = asObject(node);
+  if (!object) {
+    return '';
+  }
+  if (object.type === 'text') {
+    return asString(object.text) ?? '';
+  }
+  const attrs = asObject(object.attrs);
+  if (object.type === 'mention') {
+    return mentions ? (asString(attrs?.text) ?? '@user') : ' ';
+  }
+  if (object.type === 'hardBreak') {
+    return ' ';
+  }
+  const separator = TEXT_BLOCKS.has(asString(object.type) ?? '') ? ' ' : '';
+  const content = Array.isArray(object.content)
+    ? object.content.map((child) => adfText(child, mentions)).join(separator)
+    : '';
+  return (
+    content || (asString(attrs?.text) ?? asString(attrs?.shortName) ?? asString(attrs?.url) ?? '')
+  );
+}
+
+/** Maps Jira comment objects to comment texts, in the order Jira returned them. */
+export function toCommentNotes(raw: unknown): CommentNote[] {
+  const comments = asObject(raw)?.comments;
+  if (!Array.isArray(comments)) {
+    return [];
+  }
+  return comments.flatMap((value) => {
+    const comment = asObject(value);
+    const id = asString(comment?.id);
+    const created = asString(comment?.created);
+    if (!comment || !id || !created) {
+      return [];
+    }
+    const author = toUser(comment.author);
+    // The account ID decides whether the comment is your own, also without a name.
+    const authorId = asString(asObject(comment.author)?.accountId);
+    const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+    // Comments of older API versions are wiki text.
+    const body = comment.body;
+    return [
+      {
+        id,
+        created,
+        ...(authorId ? { authorId } : {}),
+        ...(author ? { author: author.displayName } : {}),
+        text: flat(typeof body === 'string' ? body : adfText(body, true)),
+        bare: flat(typeof body === 'string' ? body : adfText(body, false)),
+      },
+    ];
+  });
+}
+
 /** Maps Jira comment objects to display comments. */
 export function toComments(raw: unknown): IssueComment[] {
   const comments = asObject(raw)?.comments;

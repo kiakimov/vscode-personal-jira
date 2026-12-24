@@ -6,7 +6,7 @@
  * see the change; this rare double message is accepted.
  */
 import type { JiraPersonal } from '../app/JiraPersonal';
-import { describeChange } from '../shared/updates';
+import { describeAuthor, describeChange } from '../shared/updates';
 
 /** What the pop-ups need from VS Code and the rest of the extension. */
 export interface PopupHost {
@@ -66,7 +66,8 @@ export class NotificationPopups {
     const first = fresh[0];
     const newest = first.changes.at(-1);
     const issue = builder.row(first.issueId).issue;
-    const author = newest && !newest.byMe && newest.author ? ` (${newest.author})` : '';
+    const who = newest && !newest.byMe ? describeAuthor(newest) : undefined;
+    const author = who ? ` (${who})` : '';
     const text =
       fresh.length === 1 && newest
         ? `Jira: ${issue.key} — ${describeChange(newest)}${author}`

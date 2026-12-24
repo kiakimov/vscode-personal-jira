@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adfToBlocks, isSafeHref, toSnapshot } from '../../jira/mapping';
+import { adfToBlocks, isSafeHref, toCommentNotes, toSnapshot } from '../../jira/mapping';
 import { jqlString, keyFromLink, parseQuery } from '../../jira/query';
 
 const SITE = 'https://example.atlassian.net';
@@ -147,6 +147,93 @@ describe('Jira content mapping', () => {
       key: 'ALPHA-1',
       statusCategory: 'done',
       priority: 'High',
+    });
+  });
+});
+
+describe('comment texts for Notifications', () => {
+  it('keeps mentions for display, drops them for comparison and separates blocks', () => {
+    const notes = toCommentNotes({
+      comments: [
+        {
+          id: '1',
+          created: '2026-12-21T10:00:00.000+0000',
+          author: { accountId: 'acc-bob', displayName: 'Bob' },
+          body: {
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  { type: 'mention', attrs: { id: 'acc-ada', text: '@Ada' } },
+                  { type: 'text', text: ' noted,' },
+                ],
+              },
+              {
+                type: 'bulletList',
+                content: [
+                  {
+                    type: 'listItem',
+                    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'first' }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        { id: '2', created: '2026-12-21T11:00:00.000+0000', body: 'wiki *text*' },
+        { created: '2026-12-21T12:00:00.000+0000', body: 'no ID' },
+      ],
+    });
+    expect(notes).toEqual([
+      {
+        id: '1',
+        created: '2026-12-21T10:00:00.000+0000',
+        authorId: 'acc-bob',
+        author: 'Bob',
+        text: '@Ada noted, first',
+        bare: 'noted, first',
+      },
+      {
+        id: '2',
+        created: '2026-12-21T11:00:00.000+0000',
+        text: 'wiki *text*',
+        bare: 'wiki *text*',
+      },
+    ]);
+  });
+});
+
+describe('comment texts: authors and inline text', () => {
+  it('keeps the account ID without a name and joins inline text without spaces', () => {
+    const [note] = toCommentNotes({
+      comments: [
+        {
+          id: '1',
+          created: '2026-12-21T10:00:00.000+0000',
+          author: { accountId: 'acc-me' },
+          body: {
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  { type: 'text', text: 'Re' },
+                  { type: 'text', text: 'view', marks: [{ type: 'strong' }] },
+                  { type: 'text', text: '.' },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(note).toEqual({
+      id: '1',
+      created: '2026-12-21T10:00:00.000+0000',
+      authorId: 'acc-me',
+      text: 'Review.',
+      bare: 'Review.',
     });
   });
 });

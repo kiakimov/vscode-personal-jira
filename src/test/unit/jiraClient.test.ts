@@ -80,6 +80,30 @@ describe('JiraClient', () => {
     expect(jira.writeRequests()).toEqual([]);
   });
 
+  it('reads the latest ten comments of an issue, newest first', async () => {
+    const jira = new FakeJira([
+      {
+        ...issues(1)[0],
+        comments: Array.from({ length: 12 }, (_, index) => ({
+          id: String(index + 1),
+          author: 'Ada',
+          authorId: 'acc-ada',
+          text: `Comment ${index + 1}`,
+        })),
+      },
+    ]);
+    const notes = await new JiraClient(jira.transport).recentComments('10000');
+    expect(notes.map((note) => note.text)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `Comment ${12 - index}`)
+    );
+    expect(jira.requests.at(-1)).toMatchObject({
+      method: 'GET',
+      path: '/rest/api/3/issue/10000/comment',
+      query: { orderBy: '-created', maxResults: '10' },
+    });
+    expect(jira.writeRequests()).toEqual([]);
+  });
+
   it('marks a result cut by the limit as incomplete', async () => {
     const jira = new FakeJira(issues(250), { pageSize: 100 });
     const result = await new JiraClient(jira.transport).search('assignee = currentUser()', 150);

@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { detectChanges } from '../../core/changes';
+import { commentCandidates, detectChanges } from '../../core/changes';
 import { CollectionBuilder } from '../../core/collections';
 import {
   MAX_CHANGES_PER_ISSUE,
@@ -20,8 +20,9 @@ import {
 } from '../../core/personal';
 import { SyncService } from '../../core/SyncService';
 import { JiraClient, type ChangeHistory } from '../../jira/JiraClient';
+import type { CommentNote } from '../../jira/mapping';
 import type { IssueSnapshot } from '../../shared/types';
-import { describeChange, summarizeUpdate } from '../../shared/updates';
+import { describeAuthor, describeChange, summarizeUpdate } from '../../shared/updates';
 import { ProfileStore } from '../../store/ProfileStore';
 import { FakeJira, type FakeIssue } from '../fakes/fakeJira';
 
@@ -1376,5 +1377,284 @@ describe('your own changes: review regressions', () => {
       lastChangedAt: '2026-12-21T10:00:00.000Z',
     });
     expect(doc.updates['1'].changes).toHaveLength(1);
+  });
+});
+
+describe('comments in Notifications', () => {
+  const base = {
+    missing: [],
+    newlyAssigned: [],
+    now: '2026-12-23T10:00:00Z',
+    myAccountId: 'acc-me',
+  };
+  const later = '2026-12-21T10:00:05.000+0000';
+  const commentAt = '2026-12-21T10:00:00.000+0000';
+  const comment = (patch: Partial<CommentNote> = {}): CommentNote => ({
+    id: 'c1',
+    created: commentAt,
+    authorId: 'acc-me',
+    author: 'Me Example',
+    text: '@Bob Export button fixed and a test added for the empty list case',
+    bare: 'Export button fixed and a test added for the empty list case',
+    ...patch,
+  });
+  /** An automation rule copies the comment into "Last Comment" as wiki text. */
+  const copy = (to: string, created = later): ChangeHistory => ({
+    id: 'auto',
+    created,
+    author: 'Automation for Jira',
+    authorId: 'acc-automation',
+    fromApp: true,
+    items: [{ field: 'Last Comment', custom: true, from: 'looks good, moving it to review', to }],
+  });
+  const wiki =
+    '[~accountid:000000000000000000000000] *Export* button fixed and a [test|https://example.com] added for the empty list case';
+  const detect = (histories: ChangeHistory[], comments?: CommentNote[]) =>
+    detectChanges({
+      ...base,
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ updated: histories.at(-1)?.created ?? later })],
+      histories: new Map(histories.length ? [['1', histories]] : []),
+      ...(comments ? { comments: new Map([['1', comments]]) } : {}),
+    })['1'] ?? [];
+
+  it('does not report your comment or its copy by an automation rule', () => {
+    expect(detect([copy(wiki)], [comment()])).toEqual([]);
+    // Without the comments the copy stays news, with only the new value shown.
+    const [line] = detect([copy(wiki)]).map(describeChange);
+    expect(line.startsWith('Last Comment: [~accountid:000000000000000000000000] *Export*')).toBe(
+      true
+    );
+    expect(line).not.toContain('→');
+  });
+
+  it('shows a comment of someone else instead of its copy', () => {
+    const changes = detect(
+      [copy(wiki)],
+      [comment({ id: 'c2', authorId: 'acc-bob', author: 'Bob' })]
+    );
+    expect(changes.map(describeChange)).toEqual([
+      'Comment by Bob: @Bob Export button fixed and a test added for the empty list case',
+    ]);
+    expect(changes[0].id).toBe('m:c2');
+    expect(changes.map(describeAuthor)).toEqual([undefined]);
+  });
+
+  it('keeps other changes of apps and copies of a different text', () => {
+    const status: ChangeHistory = {
+      ...copy(''),
+      items: [{ field: 'status', from: 'In Review', to: 'Ready for QA' }],
+    };
+    expect(detect([status], [comment()]).map(describeChange)).toEqual([
+      'Status: In Review → Ready for QA',
+    ]);
+    expect(
+      detect([copy('Something else that nobody wrote in a comment')], [comment()])
+    ).toHaveLength(1);
+    // A copy older than the comment is not its copy.
+    expect(detect([copy(wiki, '2026-12-21T09:59:00.000+0000')], [comment()])).toHaveLength(1);
+    // A Jira field such as the status is never a copy, even with the same text.
+    const done: ChangeHistory = {
+      ...copy(''),
+      items: [{ field: 'status', from: 'In Progress', to: 'Done' }],
+    };
+    expect(detect([done], [comment({ text: 'Done', bare: 'Done' })]).map(describeChange)).toEqual([
+      'Status: In Progress → Done',
+    ]);
+    // A changed field of a person is never taken for a copy.
+    expect(detect([{ ...copy(wiki), fromApp: undefined }], [comment()])).toHaveLength(1);
+  });
+
+  it('compares texts below 20 letters in full and longer texts by their start', () => {
+    const long = 'abcdefghijklmnopqrstuvwxyz';
+    const cut = (length: number) =>
+      detect([copy(long.slice(0, length))], [comment({ text: long, bare: long })]);
+    expect(cut(19)).toHaveLength(1);
+    expect(cut(20)).toEqual([]);
+  });
+
+  it('leaves a comment newer than the snapshot for the next refresh', () => {
+    const bob = comment({
+      id: 'c9',
+      created: '2026-12-21T10:00:06.000+0000',
+      authorId: 'acc-bob',
+      author: 'Bob',
+      text: 'Hi',
+    });
+    const window = (from: string, to: string) =>
+      detectChanges({
+        ...base,
+        previous: { '1': snapshot({ updated: from }) },
+        fresh: [snapshot({ updated: to })],
+        histories: new Map(),
+        comments: new Map([['1', [bob]]]),
+      })['1'].map(describeChange);
+    // The snapshot is from 10:00:05; the comment came a second later.
+    expect(window('2026-12-21T09:00:00.000+0000', later)).toEqual([
+      'Other change (for example a comment)',
+    ]);
+    // It is reported once, with the snapshot that shows it.
+    expect(window(later, '2026-12-21T10:00:06.000+0000')).toEqual(['Comment by Bob: Hi']);
+  });
+
+  it('does not report an issue as new in the Inbox for your assignment and the copy of your comment', () => {
+    const changes = detectChanges({
+      ...base,
+      newlyAssigned: ['1'],
+      newSince: '2026-12-21T09:00:00.000Z',
+      previous: { '1': snapshot() },
+      fresh: [snapshot({ updated: later })],
+      histories: new Map([
+        [
+          '1',
+          [
+            {
+              id: 'assign',
+              created: '2026-12-21T09:59:00.000+0000',
+              authorId: 'acc-me',
+              author: 'Me Example',
+              items: [{ field: 'assignee', from: 'Ada', to: 'Me Example' }],
+            },
+            copy(wiki),
+          ],
+        ],
+      ]),
+      comments: new Map([['1', [comment()]]]),
+    });
+    expect(changes).toEqual({});
+  });
+
+  it('compares short texts in full', () => {
+    expect(
+      detect([copy('ok')], [comment({ text: 'ok then', bare: 'ok then' })]).map(describeChange)
+    ).toEqual(['Last Comment: looks good, moving it to review → ok']);
+    expect(detect([copy('[~accountid:1] OK!')], [comment({ text: '@A ok', bare: ' ok' })])).toEqual(
+      []
+    );
+  });
+
+  it('replaces the generic entry when the comments are known', () => {
+    // Only your comment: no news.
+    expect(detect([], [comment({ created: later })])).toEqual([]);
+    // A comment of someone else.
+    expect(
+      detect(
+        [],
+        [comment({ id: 'c3', created: later, authorId: 'acc-ada', author: 'Ada', text: 'Hi' })]
+      ).map(describeChange)
+    ).toEqual(['Comment by Ada: Hi']);
+    // Comments before the previous snapshot do not explain the change.
+    expect(
+      detect([], [comment({ created: '2026-12-19T10:00:00.000+0000' })]).map(describeChange)
+    ).toEqual(['Other change (for example a comment)']);
+    // Comments not loaded: the generic entry as before.
+    expect(detect([]).map(describeChange)).toEqual(['Other change (for example a comment)']);
+  });
+
+  it('reads comments only for issues that may have changed by a comment', () => {
+    const person: ChangeHistory = { ...copy('x'), id: 'p', fromApp: undefined };
+    expect(
+      commentCandidates(
+        {
+          '1': snapshot(),
+          '2': snapshot({ id: '2' }),
+          '3': snapshot({ id: '3' }),
+          '4': snapshot({ id: '4' }),
+        },
+        [
+          snapshot({ updated: later }),
+          snapshot({ id: '2', updated: later }),
+          snapshot({ id: '3', updated: later }),
+          snapshot({ id: '4' }),
+          snapshot({ id: '5', updated: later }),
+        ],
+        new Map([
+          ['2', [copy('x')]],
+          ['3', [person]],
+        ])
+      )
+    ).toEqual(['1', '2']);
+  });
+
+  it('shows only the new value of long texts, from 81 letters, but keeps a cleared value', () => {
+    const line = (from: string | undefined, to: string | undefined) =>
+      describeChange({ id: 'h:1:0', at: later, field: 'Notes', from, to });
+    expect(line(undefined, 'x'.repeat(80))).toBe(`Notes: — → ${'x'.repeat(80)}`);
+    expect(line(undefined, 'x'.repeat(81))).toBe(`Notes: ${'x'.repeat(81)}`);
+    expect(line('x'.repeat(81), undefined)).toBe(`Notes: ${'x'.repeat(81)} → —`);
+  });
+
+  it('shows only the new value of long texts', () => {
+    const long = 'x'.repeat(80);
+    expect(
+      describeChange({ id: 'h:1:0', at: later, field: 'Description', from: long, to: 'short' })
+    ).toBe('Description: short');
+    expect(describeChange({ id: 'h:1:0', at: later, field: 'status', from: 'A', to: 'B' })).toBe(
+      'Status: A → B'
+    );
+  });
+
+  it('skips your comment through a refresh and reports the comment of a colleague', async () => {
+    const jira = new FakeJira([
+      {
+        id: '101',
+        key: 'ALPHA-1',
+        summary: 'Mine',
+        assignee: 'acc-me',
+        updated: '2026-12-20T10:00:00.000+0000',
+      },
+    ]);
+    const store = new ProfileStore(mkdtempSync(path.join(tmpdir(), 'jira-personal-comments-')), {
+      siteUrl: SITE,
+      accountId: jira.me,
+    });
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(new JiraClient(jira.transport), store, { maxIssues: () => 100 });
+    const builder = () => new CollectionBuilder(store.personal.current, store.cache.current);
+    await sync.refresh();
+
+    jira.comment(
+      '101',
+      { id: '9001', author: 'Me Example', authorId: 'acc-me', text: 'Done on my side' },
+      '2026-12-21T10:00:00.000+0000'
+    );
+    jira.change(
+      '101',
+      {},
+      { field: 'Last Comment', custom: true, from: '', to: 'Done on my side' },
+      '2026-12-21T10:00:03.000+0000',
+      'acc-automation',
+      true
+    );
+    await sync.refresh();
+    expect(builder().updatedIds()).toEqual([]);
+
+    jira.comment(
+      '101',
+      { id: '9002', author: 'Bob', authorId: 'acc-bob', text: 'Please check the email too' },
+      '2026-12-22T10:00:00.000+0000'
+    );
+    jira.change(
+      '101',
+      {},
+      {
+        field: 'Last Comment',
+        custom: true,
+        from: 'Done on my side',
+        to: 'Please check the email too',
+      },
+      '2026-12-22T10:00:03.000+0000',
+      'acc-automation',
+      true
+    );
+    await sync.refresh();
+    expect(builder().row('101').update?.changes.map(describeChange)).toEqual([
+      'Comment by Bob: Please check the email too',
+    ]);
+    expect(
+      jira.requests.filter((request) => request.path === '/rest/api/3/issue/101/comment')
+    ).toHaveLength(2);
+    expect(jira.writeRequests()).toEqual([]);
   });
 });
