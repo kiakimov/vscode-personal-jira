@@ -34,5 +34,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 
 - Personal tags and note tags. Lists replace them. Personal data of schema 1 loses its tags on the upgrade to schema 2.
-- All Backlog.md features: Markdown task files, task editing, CLI integration, agent setup, file watchers and language providers.
-- Planning data, changelog history, screenshots and documents of the original Backlog.md extension.
+- All features of the original Backlog.md extension: Markdown task files, task editing, CLI integration, agent setup, file watchers and language providers. Its planning data, changelog history, screenshots and documents.
