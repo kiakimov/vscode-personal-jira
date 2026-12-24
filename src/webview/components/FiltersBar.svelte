@@ -312,51 +312,63 @@
     />
   {/if}
 
-  <select
-    aria-label="Updated within"
-    data-testid="filter-updated"
-    value={String(filters.updatedWithinDays ?? '')}
-    onchange={(event) =>
-      update(
-        'updatedWithinDays',
-        event.currentTarget.value
-          ? (Number(event.currentTarget.value) as UpdatedFilter)
-          : undefined
-      )}
-  >
-    <option value="">Updated: any time</option>
-    <option value="1">Updated: 1 day</option>
-    <option value="7">Updated: 7 days</option>
-    <option value="30">Updated: 30 days</option>
-    <option value="90">Updated: 90 days</option>
-  </select>
+  <span class="pick">
+    <select
+      aria-label="Updated within"
+      data-testid="filter-updated"
+      class:active={filters.updatedWithinDays !== undefined}
+      value={String(filters.updatedWithinDays ?? '')}
+      onchange={(event) =>
+        update(
+          'updatedWithinDays',
+          event.currentTarget.value
+            ? (Number(event.currentTarget.value) as UpdatedFilter)
+            : undefined
+        )}
+    >
+      <option value="">Updated: any time</option>
+      <option value="1">Updated: 1 day</option>
+      <option value="7">Updated: 7 days</option>
+      <option value="30">Updated: 30 days</option>
+      <option value="90">Updated: 90 days</option>
+    </select>
+    <Icon name="chevron-down" size={12} />
+  </span>
 
-  <select
-    aria-label="Placement"
-    data-testid="filter-placement"
-    value={filters.placement ?? ''}
-    onchange={(event) =>
-      update('placement', (event.currentTarget.value || undefined) as PlacementFilter | undefined)}
-  >
-    <option value="">Lists: any</option>
-    <option value="placed">In a list</option>
-    <option value="unplaced">Not in a list</option>
-  </select>
+  <span class="pick">
+    <select
+      aria-label="Placement"
+      data-testid="filter-placement"
+      class:active={Boolean(filters.placement)}
+      value={filters.placement ?? ''}
+      onchange={(event) =>
+        update('placement', (event.currentTarget.value || undefined) as PlacementFilter | undefined)}
+    >
+      <option value="">Lists: any</option>
+      <option value="placed">In a list</option>
+      <option value="unplaced">Not in a list</option>
+    </select>
+    <Icon name="chevron-down" size={12} />
+  </span>
 
-  <select
-    aria-label="Personal due"
-    data-testid="filter-due"
-    value={filters.personalDue ?? ''}
-    onchange={(event) =>
-      update('personalDue', (event.currentTarget.value || undefined) as DueFilter | undefined)}
-  >
-    <option value="">Personal due: any</option>
-    <option value="overdue">Overdue</option>
-    <option value="today">Due today</option>
-    <option value="week">Due within 7 days</option>
-    <option value="set">Has due date</option>
-    <option value="none">No due date</option>
-  </select>
+  <span class="pick">
+    <select
+      aria-label="Personal due"
+      data-testid="filter-due"
+      class:active={Boolean(filters.personalDue)}
+      value={filters.personalDue ?? ''}
+      onchange={(event) =>
+        update('personalDue', (event.currentTarget.value || undefined) as DueFilter | undefined)}
+    >
+      <option value="">Personal due: any</option>
+      <option value="overdue">Overdue</option>
+      <option value="today">Due today</option>
+      <option value="week">Due within 7 days</option>
+      <option value="set">Has due date</option>
+      <option value="none">No due date</option>
+    </select>
+    <Icon name="chevron-down" size={12} />
+  </span>
 
   <button
     type="button"
@@ -441,14 +453,18 @@
     border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
   }
 
+  /*
+   * Filter fields have no frame, like the filter buttons: an active filter
+   * stands out by bold text. Only the focused field shows the focus border.
+   */
   .text {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     padding: 0 4px;
     height: 22px;
-    background: var(--vscode-input-background);
-    border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 2px;
   }
 
@@ -461,15 +477,58 @@
     background: transparent;
     border: 0;
     outline: none;
-    color: var(--vscode-input-foreground);
+  }
+
+  /* Without a frame the hint shows the field, so it keeps readable contrast. */
+  .text input::placeholder,
+  .save input::placeholder {
+    color: var(--vscode-descriptionForeground);
+    opacity: 1;
+  }
+
+  /* A native select that looks like the filter buttons: as wide as its value, with a chevron. */
+  .pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    color: var(--vscode-foreground);
+  }
+
+  .pick :global(svg) {
+    position: absolute;
+    right: 6px;
+    pointer-events: none;
   }
 
   select {
+    appearance: none;
+    field-sizing: content;
     height: 22px;
+    padding: 0 22px 0 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+
+  select:hover {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  }
+
+  select:focus-visible {
+    border-color: var(--vscode-focusBorder);
+    outline: none;
+  }
+
+  select.active {
+    font-weight: 600;
+  }
+
+  /* The open list uses the dropdown colors of the theme. */
+  option {
     background: var(--vscode-dropdown-background);
     color: var(--vscode-dropdown-foreground);
-    border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
-    border-radius: 2px;
+    font-weight: normal;
   }
 
   .link {
@@ -497,9 +556,13 @@
 
   .save input {
     height: 20px;
-    background: var(--vscode-input-background);
-    color: var(--vscode-input-foreground);
-    border: 1px solid var(--vscode-input-border, var(--vscode-focusBorder));
+    background: transparent;
+    border: 1px solid transparent;
+    outline: none;
+  }
+
+  .save input:focus {
+    border-color: var(--vscode-focusBorder);
   }
 
   .saved {
