@@ -514,7 +514,8 @@ export class SyncService {
 
   /**
    * Loads the latest comments of issues that may have changed by a comment.
-   * An issue whose comments fail to load keeps the generic entry.
+   * An issue whose comments fail to load keeps the generic entry. When Jira
+   * asks to slow down, the remaining issues are not read in this refresh.
    */
   private async loadComments(issueIds: string[]): Promise<Map<string, CommentNote[]>> {
     const result = new Map<string, CommentNote[]>();
@@ -522,7 +523,8 @@ export class SyncService {
     if (ids.length) {
       this.setStatus({ progress: `Loading comments of ${ids.length} issues` });
     }
-    for (let start = 0; start < ids.length; start += COMMENT_PARALLEL) {
+    let slowDown = false;
+    for (let start = 0; start < ids.length && !slowDown; start += COMMENT_PARALLEL) {
       await Promise.all(
         ids.slice(start, start + COMMENT_PARALLEL).map(async (id) => {
           try {
@@ -531,6 +533,7 @@ export class SyncService {
             if (error instanceof JiraError && error.kind === 'auth') {
               throw error;
             }
+            slowDown ||= error instanceof JiraError && error.kind === 'rateLimit';
           }
         })
       );

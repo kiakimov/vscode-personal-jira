@@ -21,6 +21,7 @@ import {
 import { SyncService } from '../../core/SyncService';
 import { JiraClient, type ChangeHistory } from '../../jira/JiraClient';
 import type { CommentNote } from '../../jira/mapping';
+import type { JiraRequest } from '../../jira/transport';
 import type { IssueSnapshot } from '../../shared/types';
 import { describeAuthor, describeChange, summarizeUpdate } from '../../shared/updates';
 import { ProfileStore } from '../../store/ProfileStore';
@@ -1656,5 +1657,110 @@ describe('comments in Notifications', () => {
       jira.requests.filter((request) => request.path === '/rest/api/3/issue/101/comment')
     ).toHaveLength(2);
     expect(jira.writeRequests()).toEqual([]);
+  });
+});
+
+describe('comment requests of a refresh', () => {
+  /**
+   * 25 issues of the Inbox, each with a new comment of a colleague. The
+   * transport counts parallel comment requests and can fail some of them.
+   */
+  async function setup(fail: (issueId: string) => number | undefined = () => undefined) {
+    const jira = new FakeJira(
+      Array.from({ length: 25 }, (_, index) => ({
+        id: String(200 + index),
+        key: `BETA-${index + 1}`,
+        summary: `Issue ${index + 1}`,
+        assignee: 'acc-me',
+        updated: '2026-12-20T10:00:00.000+0000',
+      }))
+    );
+    let running = 0;
+    let most = 0;
+    let attempts = 0;
+    const transport = async (request: JiraRequest) => {
+      const issueId = /^\/rest\/api\/3\/issue\/(\d+)\/comment$/.exec(request.path)?.[1];
+      if (!issueId) {
+        return jira.transport(request);
+      }
+      attempts++;
+      running++;
+      most = Math.max(most, running);
+      // Lets the other requests of the batch start before this one ends.
+      await Promise.resolve();
+      running--;
+      const status = fail(issueId);
+      return status ? { status, headers: {}, body: {} } : jira.transport(request);
+    };
+    const store = new ProfileStore(mkdtempSync(path.join(tmpdir(), 'jira-personal-requests-')), {
+      siteUrl: SITE,
+      accountId: jira.me,
+    });
+    await store.open();
+    stores.push(store);
+    const sync = new SyncService(
+      new JiraClient(transport, { sleep: async () => undefined }),
+      store,
+      {
+        maxIssues: () => 100,
+      }
+    );
+    await sync.refresh();
+    for (const issue of [...jira.issues.values()]) {
+      jira.comment(
+        issue.id,
+        { id: `c${issue.id}`, author: 'Bob', authorId: 'acc-bob', text: 'Please look' },
+        '2026-12-21T10:00:00.000+0000'
+      );
+    }
+    const lines = () =>
+      Object.values(store.personal.current.updates).map((update) =>
+        update.changes.map(describeChange).join()
+      );
+    return { sync, lines, attempts: () => attempts, most: () => most };
+  }
+
+  const count = (lines: string[], text: string) => lines.filter((line) => line === text).length;
+
+  it('reads comments of at most 20 issues, 5 at a time', async () => {
+    const { sync, lines, attempts, most } = await setup();
+    await sync.refresh();
+    expect(attempts()).toBe(20);
+    expect(most()).toBe(5);
+    expect(count(lines(), 'Comment by Bob: Please look')).toBe(20);
+    expect(count(lines(), 'Other change (for example a comment)')).toBe(5);
+  });
+
+  it('keeps the generic entry of an issue whose comments fail and stops after a rate limit', async () => {
+    const forbidden = await setup((id) => (id === '200' ? 403 : undefined));
+    await forbidden.sync.refresh();
+    expect(forbidden.attempts()).toBe(20);
+    expect(count(forbidden.lines(), 'Comment by Bob: Please look')).toBe(19);
+    expect(count(forbidden.lines(), 'Other change (for example a comment)')).toBe(6);
+
+    const limited = await setup((id) => (id === '201' ? 429 : undefined));
+    await limited.sync.refresh();
+    // The first 5 run together; after the rate limit no request is repeated
+    // and no further batch starts.
+    expect(limited.attempts()).toBe(5);
+    expect(count(limited.lines(), 'Comment by Bob: Please look')).toBe(4);
+    expect(count(limited.lines(), 'Other change (for example a comment)')).toBe(21);
+  });
+
+  it('stops the refresh when Jira rejects the credentials and keeps the changes for the next one', async () => {
+    let rejected = false;
+    const { sync, lines } = await setup((id) => {
+      if (id === '202' && !rejected) {
+        rejected = true;
+        return 401;
+      }
+      return undefined;
+    });
+    await expect(sync.refresh()).rejects.toMatchObject({ kind: 'auth' });
+    expect(lines()).toEqual([]);
+    // The baseline did not move: the next refresh finds every change.
+    await sync.refresh();
+    expect(count(lines(), 'Comment by Bob: Please look')).toBe(20);
+    expect(count(lines(), 'Other change (for example a comment)')).toBe(5);
   });
 });

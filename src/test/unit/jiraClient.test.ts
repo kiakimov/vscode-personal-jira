@@ -104,6 +104,19 @@ describe('JiraClient', () => {
     expect(jira.writeRequests()).toEqual([]);
   });
 
+  it('does not wait for retries of comments when Jira asks to slow down', async () => {
+    const jira = new FakeJira(issues(1), {
+      failures: [{ status: 429, headers: { 'retry-after': '1' } }],
+    });
+    const sleep = vi.fn(async () => undefined);
+    const error = await new JiraClient(jira.transport, { sleep })
+      .recentComments('10000')
+      .catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ kind: 'rateLimit' });
+    expect(sleep).not.toHaveBeenCalled();
+    expect(jira.requests).toHaveLength(1);
+  });
+
   it('marks a result cut by the limit as incomplete', async () => {
     const jira = new FakeJira(issues(250), { pageSize: 100 });
     const result = await new JiraClient(jira.transport).search('assignee = currentUser()', 150);

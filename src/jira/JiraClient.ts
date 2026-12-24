@@ -206,8 +206,13 @@ export class JiraClient {
     this.now = options.now ?? (() => new Date());
   }
 
-  /** Sends a request with the read-only guard and HTTP 429 handling. */
-  private async request(request: JiraRequest): Promise<unknown> {
+  /**
+   * Sends a request with the read-only guard and HTTP 429 handling.
+   *
+   * @param request Request to send.
+   * @param retries Retries after HTTP 429; optional data uses none.
+   */
+  private async request(request: JiraRequest, retries = this.maxRetries): Promise<unknown> {
     assertReadOnlyRequest(request.method, request.path);
     for (let attempt = 0; ; attempt++) {
       let response: JiraResponse;
@@ -223,7 +228,7 @@ export class JiraClient {
       if (response.status >= 200 && response.status < 300) {
         return response.body;
       }
-      if (response.status === 429 && attempt < this.maxRetries) {
+      if (response.status === 429 && attempt < retries) {
         const wait =
           retryAfterMs(response.headers['retry-after'], this.now()) ?? 1000 * 2 ** attempt;
         if (wait > this.maxRetryWaitMs) {
@@ -462,14 +467,18 @@ export class JiraClient {
 
   /**
    * Reads the latest comments of one issue as text, newest first. Comments are
-   * not in the change history, so Notifications reads them separately.
+   * not in the change history, so Notifications reads them separately. They
+   * are optional, so HTTP 429 fails at once instead of waiting for retries.
    */
   async recentComments(issueId: string): Promise<CommentNote[]> {
-    const comments = await this.request({
-      method: 'GET',
-      path: `/rest/api/3/issue/${encodeURIComponent(issueId)}/comment`,
-      query: { orderBy: '-created', maxResults: String(RECENT_COMMENT_LIMIT) },
-    });
+    const comments = await this.request(
+      {
+        method: 'GET',
+        path: `/rest/api/3/issue/${encodeURIComponent(issueId)}/comment`,
+        query: { orderBy: '-created', maxResults: String(RECENT_COMMENT_LIMIT) },
+      },
+      0
+    );
     return toCommentNotes(comments);
   }
 }
