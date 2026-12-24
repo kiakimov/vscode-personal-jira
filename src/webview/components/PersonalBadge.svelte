@@ -71,19 +71,19 @@
   }
 
   /*
-   * Different hues, so the levels are easy to tell apart in all themes. Orange and
-   * blue are mixed with the text color, so the small text stays readable on light
-   * backgrounds.
+   * Different hues, so the levels are easy to tell apart in all themes. P0 and P1
+   * use the colors of .tone-critical and .tone-medium in styles.css. Blue is mixed
+   * with the text color, so the small text stays readable on light backgrounds.
    */
   .badge.level-p0 {
-    --level-color: var(--vscode-charts-red, var(--vscode-errorForeground));
+    --level-color: var(--vscode-errorForeground);
     font-weight: 600;
   }
 
   .badge.level-p1 {
     --level-color: color-mix(
       in srgb,
-      var(--vscode-charts-orange, var(--vscode-editorWarning-foreground)) 65%,
+      var(--vscode-editorWarning-foreground, var(--vscode-errorForeground)) 65%,
       var(--vscode-editor-foreground)
     );
   }

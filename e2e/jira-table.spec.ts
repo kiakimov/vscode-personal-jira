@@ -306,9 +306,19 @@ for (const light of [false, true]) {
   }) => {
     const payload = listPayload();
     payload.rows = payload.rows.map((row) =>
-      row.issue.key === 'BETA-8' ? { ...row, meta: { ...row.meta, personalPriority: 'P3' } } : row
+      row.issue.key === 'BETA-8'
+        ? {
+            ...row,
+            issue: { ...row.issue, priority: 'Highest' },
+            meta: { ...row.meta, personalPriority: 'P3' },
+          }
+        : row
     );
     await openJira(page, payload, { light });
+    const jiraColor = (key: string) =>
+      page
+        .getByTestId(`jira-priority-${key}`)
+        .evaluate((element) => getComputedStyle(element).color);
     const style = (key: string) =>
       page.getByTestId(`personal-${key}`).evaluate((element) => {
         const computed = getComputedStyle(element);
@@ -328,18 +338,17 @@ for (const light of [false, true]) {
       expect(item.borderWidth).toBe('1px');
       expect(item.border).toBe(item.color);
     }
-    const [p0, p1, p2, p3] = styles.map((item) => toRgb(item.color));
-    // P0 is red, P1 is orange, P2 is blue and P3 is gray.
-    expect(p0.r).toBeGreaterThan(2 * Math.max(p0.g, p0.b));
-    expect(p1.r).toBeGreaterThan(p1.g);
-    expect(p1.g).toBeGreaterThan(1.5 * p1.b);
+    // P0 and P1 have the colors of the Jira priorities Highest and Medium.
+    expect(styles[0].color).toBe(await jiraColor('BETA-8'));
+    expect(styles[1].color).toBe(await jiraColor('ALPHA-1'));
+    // P2 is blue and P3 is gray.
+    const [p2, p3] = styles.slice(2).map((item) => toRgb(item.color));
     expect(p2.b).toBeGreaterThan(Math.max(p2.r, p2.g));
     expect(Math.max(p3.r, p3.g, p3.b) - Math.min(p3.r, p3.g, p3.b)).toBeLessThan(10);
+    expect(new Set(styles.map((item) => item.color)).size).toBe(4);
     if (light) {
-      // The small orange and blue text stays readable on a white background.
-      const white = { r: 255, g: 255, b: 255 };
-      expect(contrast(p1, white)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(p2, white)).toBeGreaterThanOrEqual(4.5);
+      // The small blue text stays readable on a white background.
+      expect(contrast(p2, { r: 255, g: 255, b: 255 })).toBeGreaterThanOrEqual(4.5);
     }
 
     // On a selected row the badge takes the selection text color.
