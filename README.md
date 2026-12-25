@@ -86,6 +86,7 @@ Any other method or path is refused before the request is sent. To check it, rea
 | `jiraPersonal.notifications.enabled`    | `true`  | Notifications. On: Jira is refreshed in the background, also with every view closed. Off: no change detection, no history requests, no badge. Collected notifications are kept.                      |
 | `jiraPersonal.notifications.showPopups` | `true`  | A VS Code pop-up for new notifications (focused window only). Works only when Notifications are on.                                                                                                  |
 | `jiraPersonal.showSelectionToolbar`     | `false` | The bar with actions for the selected issues. The same actions are in the context menu (right click, Shift+F10).                                                                                     |
+| `jiraPersonal.listFontSize`             | empty   | Font size in pixels (8–24) of the table and compact list. Keys, chips, badges and row heights scale with it. Empty: the VS Code UI font size. The board and calendar keep their sizes.               |
 
 All settings have the `machine` scope, so Settings Sync does not copy them. The "Assigned to me" and involved issues JQL are personal data: change them with **Personal Jira: Change "Assigned to Me" JQL…** and **Personal Jira: Change Involved Issues JQL (Notifications)…**.
 

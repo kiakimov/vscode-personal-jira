@@ -54,7 +54,11 @@
     align-items: center;
   }
 
-  /* An outline badge: the frame and the text have the color of the level. */
+  /*
+   * An outline badge: the frame and the text have the color of the level. Sizes
+   * follow --list-font of the table and compact list; the 13px fallback keeps the
+   * board and calendar unchanged.
+   */
   .badge {
     --level-color: var(--vscode-descriptionForeground);
     display: inline-block;
@@ -64,9 +68,9 @@
     border-radius: 3px;
     background: transparent;
     color: var(--level-color);
-    font-size: 11px;
+    font-size: calc(var(--list-font, 13px) - 2px);
     font-weight: normal;
-    line-height: 16px;
+    line-height: calc(var(--list-font, 13px) + 3px);
     text-align: center;
   }
 

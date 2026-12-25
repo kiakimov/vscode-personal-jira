@@ -14,6 +14,7 @@
     DEFAULT_WIDTHS,
     isTextTarget,
     JIRA_PRIORITY_HINT,
+    RESET_FILTERS_HINT,
   } from '../lib/format';
   import {
     beforeIdAt,
@@ -35,6 +36,10 @@
   let liveWidths = $state<Partial<Record<ColumnId, number>>>({});
 
   const view = $derived(app.view);
+  /** Font size from the setting jiraPersonal.listFontSize; undefined keeps the UI font size. */
+  const listFont = $derived(
+    app.payload?.listFontSize ? `${app.payload.listFontSize}px` : undefined
+  );
   const showHandles = $derived(Boolean(app.payload?.manualOrder));
   const blocked = $derived(app.reorderBlockedReason);
   const canReorder = $derived(blocked === null);
@@ -499,7 +504,14 @@
   <div class="empty" data-testid="list-empty">
     {#if app.rows.length > 0}
       <span>No issues match the filters.</span>
-      <button type="button" class="tool" onclick={() => app.setFilters({})}>Reset filters</button>
+      <button
+        type="button"
+        class="tool"
+        title={RESET_FILTERS_HINT}
+        onclick={() => app.setFilters({})}
+      >
+        Reset
+      </button>
     {:else if app.isUpdated}
       <span>No notifications. Changes and new issues appear here until you dismiss them.</span>
     {:else}
@@ -509,6 +521,7 @@
 {:else if compact}
   <div
     class="compact"
+    style:--list-font={listFont}
     role="grid"
     aria-multiselectable="true"
     aria-label="Issues"
@@ -581,6 +594,7 @@
 {:else}
   <table
     class="table"
+    style:--list-font={listFont}
     role="grid"
     aria-multiselectable="true"
     aria-label="Issues"
@@ -721,6 +735,17 @@
     color: var(--vscode-descriptionForeground);
   }
 
+  /*
+   * Base font size of the list. Other sizes keep their offsets from it, so the
+   * default (the UI font size, 13px) gives the original 12px keys and 24px rows.
+   * Shared row components read the same variable.
+   */
+  .table,
+  .compact {
+    --list-font: var(--vscode-font-size, 13px);
+    font-size: var(--list-font);
+  }
+
   .table {
     width: 100%;
     table-layout: fixed;
@@ -735,7 +760,7 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    height: 24px;
+    height: calc(var(--list-font) + 11px);
     padding: 0;
     text-align: left;
     font-weight: 600;
@@ -748,7 +773,7 @@
     align-items: center;
     gap: 4px;
     width: 100%;
-    height: 24px;
+    height: calc(var(--list-font) + 11px);
     padding: 0 6px;
     background: transparent;
     border: 0;
@@ -782,7 +807,7 @@
   }
 
   td {
-    height: 24px;
+    height: calc(var(--list-font) + 11px);
     /* Equal room above and below each line of the table. */
     padding: 4px 6px;
     overflow: hidden;
@@ -850,7 +875,7 @@
 
   .key {
     font-family: var(--vscode-editor-font-family, monospace);
-    font-size: 12px;
+    font-size: calc(var(--list-font) - 1px);
   }
 
   .key-link {
@@ -888,7 +913,7 @@
     padding: 0 4px;
     border: 1px solid var(--vscode-inputValidation-warningBorder, currentColor);
     border-radius: 3px;
-    font-size: 11px;
+    font-size: calc(var(--list-font) - 2px);
   }
 
   .row.unavailable {
@@ -903,7 +928,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 24px;
+    /* A minimum: at large list fonts the 1.5 line height is taller than the row. */
+    min-height: calc(var(--list-font) + 11px);
     padding: 0 12px 0 4px;
   }
 
@@ -982,7 +1008,7 @@
     flex: none;
     display: inline-flex;
     gap: 4px;
-    font-size: 12px;
+    font-size: calc(var(--list-font) - 1px);
   }
 
   .sep {

@@ -65,7 +65,9 @@ function installPanelMock(): FakePanel {
 }
 
 async function startApp(
-  settings: { maxIssues: number; selectionToolbar?: boolean } = { maxIssues: 100 }
+  settings: { maxIssues: number; selectionToolbar?: boolean; listFontSize?: number } = {
+    maxIssues: 100,
+  }
 ) {
   const jira = new FakeJira([
     { id: '101', key: 'ALPHA-1', summary: 'One', assignee: 'acc-me', priority: 'Medium' },
@@ -121,6 +123,23 @@ describe('JiraPanel', () => {
     settings.selectionToolbar = true;
     app.settingsChanged();
     expect(lastPayload()?.selectionToolbar).toBe(true);
+  });
+
+  it('sends the list font size only when the setting is set', async () => {
+    const panelState = installPanelMock();
+    const settings: { maxIssues: number; listFontSize?: number } = { maxIssues: 100 };
+    const { app } = await startApp(settings);
+    apps.push(app);
+    const panel = new JiraPanel({ fsPath: '/ext' } as never, app);
+    panel.show('inbox');
+    const lastPayload = () => {
+      const last = panelState.posted.filter((message) => message.type === 'collection').at(-1);
+      return last?.type === 'collection' ? last.payload : undefined;
+    };
+    expect(lastPayload()?.listFontSize).toBeUndefined();
+    settings.listFontSize = 16;
+    app.settingsChanged();
+    expect(lastPayload()?.listFontSize).toBe(16);
   });
 
   it('applies personal changes and never sends Jira writes', async () => {

@@ -128,6 +128,19 @@ describe('background refresh', () => {
     expect(manifest.activationEvents).toEqual(['onStartupFinished']);
   });
 
+  it('clamps the list font size to the range of the setting and keeps no value as default', async () => {
+    const sizes: Array<number | undefined> = [];
+    vi.spyOn(JiraPersonal.prototype, 'start').mockImplementation(async function (
+      this: JiraPersonal
+    ) {
+      sizes.push(this.listFontSize);
+    });
+    for (const value of [undefined, null, 15, 40, 4]) {
+      await activateWith(value === undefined ? {} : { listFontSize: value });
+    }
+    expect(sizes).toEqual([undefined, undefined, 15, 24, 8]);
+  });
+
   it('refreshes with every view closed while Notifications are on', async () => {
     vi.useFakeTimers();
     const { refresh } = await activateWith({});

@@ -54,6 +54,7 @@ export class JiraPersonal implements vscode.Disposable {
       refreshMinutes?: number;
       updatesEnabled?: boolean;
       selectionToolbar?: boolean;
+      listFontSize?: number;
     }
   ) {
     // Another window may sign in, switch the account or sign out.
@@ -96,6 +97,14 @@ export class JiraPersonal implements vscode.Disposable {
   /** Whether the editor tab shows the selection bar (setting jiraPersonal.showSelectionToolbar). */
   get selectionToolbar(): boolean {
     return this.settings().selectionToolbar ?? false;
+  }
+
+  /**
+   * Font size in pixels of the Table and Compact views (setting
+   * jiraPersonal.listFontSize), or undefined for the VS Code UI font size.
+   */
+  get listFontSize(): number | undefined {
+    return this.settings().listFontSize;
   }
 
   /** Tells the views that a setting changed. */

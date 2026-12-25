@@ -228,6 +228,7 @@ export class JiraPanel implements vscode.Disposable {
         siteUrl: session?.connection.siteUrl,
         signedIn: Boolean(session),
         selectionToolbar: this.app.selectionToolbar,
+        listFontSize: this.app.listFontSize,
       },
     });
   }

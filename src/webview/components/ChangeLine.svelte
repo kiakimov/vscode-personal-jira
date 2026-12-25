@@ -22,12 +22,16 @@
 {/if}
 
 <style>
+  /*
+   * Sizes follow --list-font of the table and compact list; the 13px fallback
+   * keeps the board and calendar unchanged.
+   */
   .change {
     display: flex;
     gap: 6px;
     min-width: 0;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: calc(var(--list-font, 13px) - 1px);
+    line-height: calc(var(--list-font, 13px) + 3px);
     color: var(--vscode-descriptionForeground);
   }
 

@@ -46,7 +46,21 @@ function settings() {
     updatesEnabled: config.get<boolean>('notifications.enabled', true),
     showPopups: config.get<boolean>('notifications.showPopups', true),
     selectionToolbar: config.get<boolean>('showSelectionToolbar', false),
+    listFontSize: listFontSize(config.get<number | null>('listFontSize', null)),
   };
+}
+
+/**
+ * Font size of the Table and Compact views, clamped to the range of the setting.
+ *
+ * @param value Setting value; null or not a number means the VS Code UI font size.
+ * @returns     Size in pixels, or undefined for the default size.
+ */
+function listFontSize(value: number | null): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+  return Math.min(24, Math.max(8, value));
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {

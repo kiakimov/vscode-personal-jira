@@ -448,6 +448,8 @@ export interface CollectionPayload {
   signedIn: boolean;
   /** Whether the bar with actions for the selected issues is shown. */
   selectionToolbar: boolean;
+  /** Font size in pixels of the Table and Compact views; absent for the VS Code UI font size. */
+  listFontSize?: number;
 }
 
 /** Inline content of a Jira rich text document, simplified for safe rendering. */

@@ -48,14 +48,18 @@
     color: var(--vscode-notificationsInfoIcon-foreground, var(--vscode-charts-blue, currentColor));
   }
 
+  /*
+   * Sizes follow --list-font of the table and compact list; the 13px fallback
+   * keeps the board and calendar unchanged.
+   */
   .new {
     padding: 0 4px;
     border: 1px solid currentColor;
     border-radius: 8px;
     font-family: var(--vscode-font-family, sans-serif);
-    font-size: 10px;
+    font-size: calc(var(--list-font, 13px) - 3px);
     font-weight: 700;
-    line-height: 13px;
+    line-height: var(--list-font, 13px);
     text-transform: uppercase;
   }
 

@@ -54,6 +54,32 @@ test('hide done, personal priority and reset', async ({ page }) => {
   expect(patches[patches.length - 1]).toEqual({ filters: {} });
 });
 
+test('Reset and Save… have short labels and say what they do in the tooltip', async ({ page }) => {
+  await openJira(page, listPayload());
+  const reset = page.getByTestId('filter-reset');
+  const save = page.getByTestId('save-filter');
+  await expect(reset).toHaveText('Reset');
+  await expect(reset).toHaveAttribute(
+    'title',
+    'Clear all filters, including the text filter. Sorting is kept.'
+  );
+  await expect(save).toHaveText('Save…');
+  await expect(save).toHaveAttribute(
+    'title',
+    'Save the current filters under a name to apply them later.'
+  );
+
+  // The empty list has its own Reset with the same tooltip.
+  await page.getByTestId('filter-text').fill('no such issue');
+  const emptyReset = page.getByTestId('list-empty').getByRole('button', { name: 'Reset' });
+  await expect(emptyReset).toHaveAttribute(
+    'title',
+    'Clear all filters, including the text filter. Sorting is kept.'
+  );
+  await emptyReset.click();
+  expect(await visibleKeys(page)).toEqual(['ALPHA-1', 'ALPHA-2', 'ALPHA-3', 'BETA-7', 'BETA-8']);
+});
+
 test('text filter is debounced and keeps the manual order', async ({ page }) => {
   await openJira(page, listPayload());
   await page.getByTestId('filter-text').pressSequentially('pay');
@@ -225,7 +251,9 @@ test('clearing the last value of a filter without a choice keeps the keyboard fo
   await expect(page.getByTestId('filter-text')).toBeFocused();
 });
 
-test('filter buttons and fields have no frame; an active one is bold', async ({ page }) => {
+test('filter buttons and selects have no frame, an active one is bold; text fields have a frame', async ({
+  page,
+}) => {
   const payload = listPayload();
   await openJira(page, {
     ...payload,
@@ -245,29 +273,41 @@ test('filter buttons and fields have no frame; an active one is bold', async ({ 
   expect(await style('filter-updated')).toEqual([none, '400']);
   expect(await style('filter-placement')).toEqual([none, '400']);
   expect(await style('filter-due')).toEqual([none, '600']);
+  // The text filter looks like a VS Code input also without the focus.
   const search = page.getByTestId('filter-text').locator('..');
-  expect(
-    await search.evaluate((element) => [
+  const frame = () =>
+    search.evaluate((element) => [
       getComputedStyle(element).borderTopColor,
       getComputedStyle(element).backgroundColor,
-    ])
-  ).toEqual([none, none]);
-  // The focused field still shows where the keyboard is, also a select reached with Tab.
+    ]);
+  const [blurredBorder, blurredBackground] = await frame();
+  expect(blurredBorder).not.toBe(none);
+  expect(blurredBackground).not.toBe(none);
+  // The search icon has the color of the typed text, which suits the input background.
+  const colors = await search.evaluate((element) => [
+    getComputedStyle(element.querySelector('svg')!).color,
+    getComputedStyle(element.querySelector('input')!).color,
+  ]);
+  expect(colors[0]).toBe(colors[1]);
+  // The focused field shows where the keyboard is, also a select reached with Tab.
   await page.getByTestId('filter-text').focus();
-  expect(await search.evaluate((element) => getComputedStyle(element).borderTopColor)).not.toBe(
-    none
-  );
+  expect((await frame())[0]).not.toBe(blurredBorder);
   await page.getByTestId('filter-updated').focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('filter-updated')).toBeFocused();
   expect((await style('filter-updated'))[0]).not.toBe(none);
 
-  // The name field of Save filters has no frame once it loses the focus.
+  // The name field of Save… keeps the input frame once it loses the focus.
   await page.getByTestId('save-filter').click();
   const name = page.getByTestId('save-filter-name');
   await name.evaluate((element) => (element as HTMLElement).blur());
-  expect(await name.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(none);
+  expect(
+    await name.evaluate((element) => [
+      getComputedStyle(element).borderTopColor,
+      getComputedStyle(element).backgroundColor,
+    ])
+  ).not.toContain(none);
 });
 
 test('Hide all done statuses lives in the Status menu and Clear resets it', async ({ page }) => {

@@ -3,7 +3,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { listPayload, LIST_TODAY } from './fixtures/jira-data';
-import { expectSent, openJira, sentOfType, hideDone } from './fixtures/jira-page';
+import { expectSent, host, openJira, sentOfType, hideDone } from './fixtures/jira-page';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -381,6 +381,57 @@ test('a long menu near the bottom stays inside the window and scrolls', async ({
   expect(box.y + box.height).toBeLessThanOrEqual(220);
   await page.getByTestId('menu-clear-selection').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('menu-clear-selection')).toBeInViewport();
+});
+
+test('the list font size follows the setting; the board keeps its sizes', async ({ page }) => {
+  const fontSize = (testId: string) =>
+    page.getByTestId(testId).evaluate((element) => getComputedStyle(element).fontSize);
+  const keySize = (rowTestId: string) =>
+    page
+      .getByTestId(rowTestId)
+      .evaluate((element) => getComputedStyle(element.querySelector('.key')!).fontSize);
+  const height = async (testId: string) =>
+    Math.round((await page.getByTestId(testId).boundingBox())!.height);
+
+  // Without the setting the sizes are the original ones.
+  await openJira(page, listPayload());
+  expect(await fontSize('issue-table')).toBe('13px');
+  expect(await keySize('row-ALPHA-1')).toBe('12px');
+  expect(await fontSize('personal-ALPHA-1')).toBe('11px');
+  const tableRow = await height('row-ALPHA-1');
+
+  // The setting arrives with the next payload and scales every size of the row.
+  await host(page, { type: 'collection', payload: listPayload({ listFontSize: 16 }) });
+  await expect.poll(() => fontSize('issue-table')).toBe('16px');
+  expect(await keySize('row-ALPHA-1')).toBe('15px');
+  expect(await fontSize('personal-ALPHA-1')).toBe('14px');
+  expect(await height('row-ALPHA-1')).toBeGreaterThanOrEqual(tableRow + 3);
+
+  await page.getByTestId('view-compact').click();
+  expect(await fontSize('compact-list')).toBe('16px');
+  expect(await height('row-ALPHA-1')).toBe(27);
+
+  // At the largest size the row grows with its content instead of letting it overflow.
+  const compactView = { ...listPayload().view, mode: 'compact' as const };
+  await host(page, {
+    type: 'collection',
+    payload: listPayload({ listFontSize: 24, view: compactView }),
+  });
+  await expect.poll(() => fontSize('compact-list')).toBe('24px');
+  const overflow = await page.getByTestId('row-ALPHA-1').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    return [...row.children].some((child) => {
+      const inner = child.getBoundingClientRect();
+      return inner.top < box.top - 0.01 || inner.bottom > box.bottom + 0.01;
+    });
+  });
+  expect(overflow).toBe(false);
+
+  // The board is not a list: its cards keep 12px keys and 11px badges.
+  await page.getByTestId('view-board').click();
+  const card = `card-${LIST_TODAY}-ALPHA-1`;
+  expect(await keySize(card)).toBe('12px');
+  expect(await fontSize('personal-ALPHA-1')).toBe('11px');
 });
 
 /** A computed CSS color ("rgb(...)" or "color(srgb ...)") as 0–255 channels. */

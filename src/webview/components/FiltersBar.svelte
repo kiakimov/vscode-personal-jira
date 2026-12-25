@@ -13,7 +13,7 @@
   import { filterOptions, isEmptyFilter, withValues } from '../../shared/filters';
   import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { COLUMN_LABELS } from '../lib/format';
+  import { COLUMN_LABELS, RESET_FILTERS_HINT } from '../lib/format';
   import Icon from './Icon.svelte';
   import MultiSelect from './MultiSelect.svelte';
 
@@ -374,10 +374,11 @@
     type="button"
     class="link"
     data-testid="filter-reset"
+    title={RESET_FILTERS_HINT}
     disabled={empty}
     onclick={() => app.setFilters({})}
   >
-    Reset filters
+    Reset
   </button>
 
   {#if saving}
@@ -397,8 +398,14 @@
       <button type="button" class="link" onclick={() => (saving = false)}>Cancel</button>
     </span>
   {:else}
-    <button type="button" class="link" data-testid="save-filter" onclick={startSave}>
-      Save filters…
+    <button
+      type="button"
+      class="link"
+      data-testid="save-filter"
+      title="Save the current filters under a name to apply them later."
+      onclick={startSave}
+    >
+      Save…
     </button>
   {/if}
 
@@ -454,8 +461,8 @@
   }
 
   /*
-   * Filter fields have no frame, like the filter buttons: an active filter
-   * stands out by bold text. Only the focused field shows the focus border.
+   * Text fields keep the frame of a VS Code input, so they read as places to
+   * type. Filter buttons and selects have no frame (see select below).
    */
   .text {
     display: inline-flex;
@@ -463,9 +470,11 @@
     gap: 4px;
     padding: 0 4px;
     height: 22px;
-    background: transparent;
-    border: 1px solid transparent;
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
     border-radius: 2px;
+    /* The search icon and the typed text both need the input color on the input background. */
+    color: var(--vscode-input-foreground);
   }
 
   .text:focus-within {
@@ -479,10 +488,10 @@
     outline: none;
   }
 
-  /* Without a frame the hint shows the field, so it keeps readable contrast. */
+  /* The hint uses the placeholder color of the theme, like VS Code inputs. */
   .text input::placeholder,
   .save input::placeholder {
-    color: var(--vscode-descriptionForeground);
+    color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
     opacity: 1;
   }
 
@@ -500,6 +509,10 @@
     pointer-events: none;
   }
 
+  /*
+   * No frame, like the filter buttons: an active filter stands out by bold
+   * text. Only the focused select shows the focus border.
+   */
   select {
     appearance: none;
     field-sizing: content;
@@ -556,8 +569,9 @@
 
   .save input {
     height: 20px;
-    background: transparent;
-    border: 1px solid transparent;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
     outline: none;
   }
 

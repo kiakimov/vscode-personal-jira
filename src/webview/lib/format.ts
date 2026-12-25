@@ -53,6 +53,9 @@ export const PERSONAL_PRIORITY_HINT = 'Personal priority (only for you)';
 /** Tooltip of the Jira priority text. */
 export const JIRA_PRIORITY_HINT = 'Jira priority (team field, read-only)';
 
+/** Tooltip of the Reset buttons, whose short label does not say what is reset. */
+export const RESET_FILTERS_HINT = 'Clear all filters, including the text filter. Sorting is kept.';
+
 /** Formats an ISO time as HH:MM in local time. */
 export function formatTime(iso: string | undefined): string {
   if (!iso) {

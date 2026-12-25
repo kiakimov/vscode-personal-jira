@@ -2,7 +2,7 @@
   "name": "vscode-personal-jira",
   "displayName": "Personal Jira",
   "description": "Organize Jira issues in personal folders and lists. Jira stays read-only.",
-  "version": "0.14.5",
+  "version": "0.14.6",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -478,6 +478,18 @@
           "scope": "machine",
           "order": 20,
           "description": "Show the bar with actions for the selected issues above the list. The same actions are in the context menu (right click, Shift+F10)."
+        },
+        "jiraPersonal.listFontSize": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "minimum": 8,
+          "maximum": 24,
+          "scope": "machine",
+          "order": 21,
+          "description": "Font size in pixels of the Table and Compact views. Keys, chips, badges and row heights scale with it. Empty: the VS Code UI font size."
         }
       }
     }

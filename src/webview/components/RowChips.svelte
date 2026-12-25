@@ -39,9 +39,10 @@
     white-space: nowrap;
   }
 
+  /* Follows --list-font of the table and compact list. */
   .more {
     margin-left: 4px;
-    font-size: 11px;
+    font-size: calc(var(--list-font, 13px) - 2px);
     color: var(--vscode-descriptionForeground);
   }
 </style>

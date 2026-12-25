@@ -31,6 +31,10 @@
 </button>
 
 <style>
+  /*
+   * Sizes follow --list-font of the table and compact list; the 13px fallback
+   * keeps the board and calendar unchanged.
+   */
   .chip {
     display: inline-block;
     max-width: 140px;
@@ -40,8 +44,8 @@
     border-radius: 8px;
     background: var(--vscode-badge-background);
     color: var(--vscode-badge-foreground);
-    font-size: 11px;
-    line-height: 15px;
+    font-size: calc(var(--list-font, 13px) - 2px);
+    line-height: calc(var(--list-font, 13px) + 2px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
