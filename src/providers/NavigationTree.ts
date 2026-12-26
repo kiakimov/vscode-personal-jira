@@ -16,9 +16,18 @@ import { summarizeUpdate } from '../shared/updates';
 export const NOTIFICATIONS_URI = vscode.Uri.parse('jira-personal:/notifications');
 
 /**
- * Colors the Notifications label while it has entries, like an inbox with
- * mail. Tree items cannot be bold; a decoration color is the stable way to
- * emphasize one.
+ * Number of issues with unread changes, like unread mail. Read entries stay in
+ * Notifications until they are dismissed, but they do not count.
+ */
+export function unreadNotifications(app: JiraPersonal): number {
+  const doc = app.store?.personal.current;
+  return doc && app.updatesEnabled ? unreadUpdateCount(doc) : 0;
+}
+
+/**
+ * Colors the Notifications label while it has unread entries, like an inbox
+ * with new mail. Tree items cannot be bold; a decoration color is the stable
+ * way to emphasize one.
  */
 export class NotificationsDecoration implements vscode.FileDecorationProvider, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<vscode.Uri>();
@@ -33,11 +42,10 @@ export class NotificationsDecoration implements vscode.FileDecorationProvider, v
     if (uri.scheme !== NOTIFICATIONS_URI.scheme || uri.path !== NOTIFICATIONS_URI.path) {
       return undefined;
     }
-    const count = this.app.builder()?.count('updated') ?? 0;
-    return count > 0
+    return unreadNotifications(this.app) > 0
       ? new vscode.FileDecoration(
           undefined,
-          'Notifications has entries',
+          'Notifications has unread changes',
           new vscode.ThemeColor('list.highlightForeground')
         )
       : undefined;
@@ -154,12 +162,12 @@ export class NavigationTree
         item.id = `builtin:${node.id}`;
         item.iconPath = new vscode.ThemeIcon(meta.icon);
         if (node.id === 'updated' && builder) {
-          const unread = this.app.store ? unreadUpdateCount(this.app.store.personal.current) : 0;
-          const total = builder.count('updated');
-          item.description = unread ? `${unread} new · ${total}` : String(total);
-          // NotificationsDecoration colors the label while there are entries.
+          // Only unread issues count; read entries stay listed until they are dismissed.
+          const unread = unreadNotifications(this.app);
+          item.description = unread ? String(unread) : undefined;
+          // NotificationsDecoration colors the label while there are unread entries.
           item.resourceUri = NOTIFICATIONS_URI;
-          item.iconPath = new vscode.ThemeIcon(total > 0 ? 'bell-dot' : 'bell');
+          item.iconPath = new vscode.ThemeIcon(unread > 0 ? 'bell-dot' : 'bell');
         } else if (node.id !== 'search' && builder) {
           item.description = String(builder.count(node.id));
         }

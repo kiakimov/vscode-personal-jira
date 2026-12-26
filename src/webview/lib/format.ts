@@ -94,10 +94,14 @@ export function formatChangeTime(iso: string | undefined, now: Date = new Date()
     : `${formatDate(iso)} ${formatTime(iso)}`;
 }
 
+/** Author and time of a change, for example "you · 10:15". */
+export function changeMeta(change: IssueChange): string {
+  return [describeAuthor(change), formatChangeTime(change.at)].filter(Boolean).join(' · ');
+}
+
 /** One change with its author and time, for example "Status: A → B · you · 10:15". */
 export function changeText(change: IssueChange): string {
-  const author = describeAuthor(change);
-  return [describeChange(change), author, formatChangeTime(change.at)].filter(Boolean).join(' · ');
+  return [describeChange(change), changeMeta(change)].filter(Boolean).join(' · ');
 }
 
 /** Changes of an update, newest first, one per line. */

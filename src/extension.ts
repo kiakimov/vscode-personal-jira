@@ -30,7 +30,12 @@ import {
 import { AuthService } from './jira/AuthService';
 import { parseQuery } from './jira/query';
 import { JiraPanel } from './providers/JiraPanel';
-import { NavigationTree, NotificationsDecoration, type NavNode } from './providers/NavigationTree';
+import {
+  NavigationTree,
+  NotificationsDecoration,
+  unreadNotifications,
+  type NavNode,
+} from './providers/NavigationTree';
 import { openLink } from './providers/browser';
 import { NotificationPopups } from './providers/NotificationPopups';
 import { pickContainer, pickPlacementTarget } from './providers/pickers';
@@ -82,8 +87,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // The activity bar badge shows how many issues changed since you looked.
   // Like unread email: only changes that you have not read yet count.
   const updateBadge = () => {
-    const doc = app.store?.personal.current;
-    const count = doc && app.updatesEnabled ? unreadUpdateCount(doc) : 0;
+    const count = unreadNotifications(app);
     treeView.badge = count
       ? {
           value: count,

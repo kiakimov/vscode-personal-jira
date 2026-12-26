@@ -1,22 +1,34 @@
 <!--
-  "What changed" line: the newest change with author and time, and the
-  number of other changes. The tooltip lists all changes, newest first.
+  "What changed" lines: the newest changes, one per line, with author and time,
+  and the number of other changes. The tooltip lists all changes, newest first.
 -->
 <script lang="ts">
-  import type { IssueUpdate } from '../../shared/types';
-  import { changeList, changeText } from '../lib/format';
+  import type { IssueChange, IssueUpdate } from '../../shared/types';
+  import { describeChange } from '../../shared/updates';
+  import { changeList, changeMeta } from '../lib/format';
+
+  /** Changes shown as lines; older ones are counted in "+N more" and listed in the tooltip. */
+  const MAX_LINES = 5;
 
   let { update, issueKey }: { update: IssueUpdate; issueKey: string } = $props();
 
-  const newest = $derived(update.changes[update.changes.length - 1]);
-  const others = $derived(update.changes.length - 1);
+  const shown = $derived<IssueChange[]>(update.changes.slice(-MAX_LINES).reverse());
+  const others = $derived(update.changes.length - shown.length);
 </script>
 
-{#if newest}
+{#if shown.length}
   <span class="change" title={changeList(update)} data-testid="what-changed-{issueKey}">
-    <span class="text">{changeText(newest)}</span>
+    {#each shown as change (change.id)}
+      {@const meta = changeMeta(change)}
+      <span class="line" data-testid="what-changed-line">
+        <span class="text" data-testid="what-changed-text">{describeChange(change)}</span>
+        {#if meta}
+          <span class="meta" data-testid="what-changed-meta">· {meta}</span>
+        {/if}
+      </span>
+    {/each}
     {#if others > 0}
-      <span class="more">+{others} more</span>
+      <span class="more" data-testid="what-changed-more">+{others} more</span>
     {/if}
   </span>
 {/if}
@@ -28,21 +40,39 @@
    */
   .change {
     display: flex;
-    gap: 6px;
+    flex-direction: column;
     min-width: 0;
     font-size: calc(var(--list-font, 13px) - 1px);
     line-height: calc(var(--list-font, 13px) + 3px);
     color: var(--vscode-descriptionForeground);
   }
 
-  .text {
+  /*
+   * One line per change: a long value is cut off first, so its author and time
+   * stay visible. In a very narrow column the value keeps a few characters and
+   * the author and time are cut off too.
+   */
+  .line {
+    display: flex;
+    gap: 4px;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .more {
-    flex: none;
+  .text,
+  .meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .text {
+    flex: 0 1000 auto;
+    min-width: min(8ch, 100%);
+  }
+
+  .meta {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 </style>

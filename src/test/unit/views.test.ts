@@ -427,34 +427,53 @@ describe('NavigationTree', () => {
     expect(tree.getTreeItem({ type: 'container', id: today }).description).toBe('0');
   });
 
-  it('emphasizes Notifications while it has entries', async () => {
+  it('counts and emphasizes only unread issues in Notifications', async () => {
     const { app } = await startApp();
     apps.push(app);
     const tree = new NavigationTree(app);
     const decoration = new NotificationsDecoration(app);
     const node: NavNode = { type: 'builtin', id: 'updated' };
     const icon = () => (tree.getTreeItem(node).iconPath as vscode.ThemeIcon).id;
+    const description = () => tree.getTreeItem(node).description;
     expect(tree.getTreeItem(node).resourceUri).toBe(NOTIFICATIONS_URI);
     expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeUndefined();
     expect(icon()).toBe('bell');
+    expect(description()).toBeUndefined();
 
+    // Two changes of one issue and one change of another count as two issues.
+    const change = (id: string) => ({
+      id,
+      at: '2026-12-21T10:00:00.000Z',
+      field: 'status',
+      from: 'A',
+      to: 'B',
+    });
     await app.mutate(undefined, (doc) =>
-      recordUpdates(doc, {
-        '101': [
-          { id: 'h:1:0', at: '2026-12-21T10:00:00.000Z', field: 'status', from: 'A', to: 'B' },
-        ],
-      })
+      recordUpdates(doc, { '101': [change('h:1:0'), change('h:1:1')], '102': [change('h:2:0')] })
     );
+    expect(description()).toBe('2');
     expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)?.color).toEqual(
       new vscode.ThemeColor('list.highlightForeground')
     );
     expect(icon()).toBe('bell-dot');
-    // Read entries keep it emphasized until they are dismissed.
+
+    // A read issue no longer counts, but it stays listed until it is dismissed.
     await app.mutate(undefined, (doc) => markUpdatesRead(doc, ['101'], true));
-    expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeDefined();
-    await app.mutate(undefined, (doc) => dismissUpdates(doc, ['101']));
+    expect(description()).toBe('1');
+    expect(app.builder()!.count('updated')).toBe(2);
+
+    await app.mutate(undefined, (doc) => markUpdatesRead(doc, ['102'], true));
+    expect(description()).toBeUndefined();
     expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeUndefined();
     expect(icon()).toBe('bell');
+    expect(app.builder()!.count('updated')).toBe(2);
+
+    // A new change makes the issue unread again.
+    await app.mutate(undefined, (doc) => recordUpdates(doc, { '102': [change('h:2:1')] }));
+    expect(description()).toBe('1');
+    await app.mutate(undefined, (doc) => dismissUpdates(doc, ['101', '102']));
+    expect(description()).toBeUndefined();
+    expect(decoration.provideFileDecoration(NOTIFICATIONS_URI)).toBeUndefined();
     decoration.dispose();
   });
 });

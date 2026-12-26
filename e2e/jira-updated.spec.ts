@@ -37,10 +37,14 @@ test('Updated shows what changed, with "you" for my own changes', async ({ page 
   await openJira(page, updatedPayload());
   await expect(page.locator('tbody tr').first()).toHaveAttribute('data-testid', 'row-ALPHA-2');
 
-  const line = page.getByTestId('what-changed-ALPHA-2');
-  await expect(line).toContainText(/Status: To Do → In Progress · you · .+/);
-  await expect(line).toContainText('+1 more');
-  const title = await line.getAttribute('title');
+  // Every change has its own line, newest first.
+  const block = page.getByTestId('what-changed-ALPHA-2');
+  const lines = block.getByTestId('what-changed-line');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.nth(0)).toHaveText(/^Status: To Do → In Progress · you · .+/);
+  await expect(lines.nth(1)).toHaveText(/^Priority: Medium → High · Grace Sample · .+/);
+  await expect(block.getByTestId('what-changed-more')).toHaveCount(0);
+  const title = await block.getAttribute('title');
   expect(title?.split('\n')).toEqual([
     expect.stringMatching(/^Status: To Do → In Progress · you · /),
     expect.stringMatching(/^Priority: Medium → High · Grace Sample · /),
@@ -49,8 +53,69 @@ test('Updated shows what changed, with "you" for my own changes', async ({ page 
   await expect(page.getByTestId('what-changed-BETA-7')).toContainText(/^New in Inbox · .+/);
   await expect(page.getByTestId('drag-handle-ALPHA-2')).toHaveCount(0);
 
+  // The compact list shows the changes under the summary, not next to it.
   await page.getByTestId('view-compact').click();
-  await expect(page.getByTestId('what-changed-ALPHA-2')).toContainText('you');
+  const row = page.getByTestId('row-ALPHA-2');
+  await expect(row.getByTestId('what-changed-line')).toHaveCount(2);
+  const summary = await row.getByText('Write release notes', { exact: true }).boundingBox();
+  const first = await row.getByTestId('what-changed-line').first().boundingBox();
+  const second = await row.getByTestId('what-changed-line').nth(1).boundingBox();
+  expect(first!.y).toBeGreaterThanOrEqual(summary!.y + summary!.height - 1);
+  expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height - 1);
+  // The other cells stay on the first line of the row.
+  const status = await row.getByText('To Do', { exact: true }).boundingBox();
+  expect(Math.abs(status!.y - summary!.y)).toBeLessThan(summary!.height / 2);
+});
+
+test('Notifications show at most five changes and keep long values on one line', async ({
+  page,
+}) => {
+  const long = 'Build details and steps to reproduce. '.repeat(20);
+  const changes = Array.from({ length: 7 }, (_, index) => ({
+    id: `many-${index}`,
+    at: `2026-03-10T0${index}:00:00.000Z`,
+    author: 'Grace Sample',
+    field: index === 6 ? 'description' : 'status',
+    from: index === 6 ? 'Old text' : `S${index}`,
+    to: index === 6 ? long : `S${index + 1}`,
+  }));
+  const payload = updatedPayload();
+  payload.rows = payload.rows.map((row) =>
+    row.update && row.issue.key === 'ALPHA-2'
+      ? { ...row, update: { ...row.update, changes, lastChangedAt: changes[6].at } }
+      : row
+  );
+  await openJira(page, payload);
+
+  const block = page.getByTestId('what-changed-ALPHA-2');
+  const lines = block.getByTestId('what-changed-line');
+  await expect(lines).toHaveCount(5);
+  await expect(lines.nth(0)).toContainText('Description: Build details');
+  await expect(lines.nth(1)).toContainText('Status: S5 → S6');
+  await expect(lines.nth(4)).toContainText('Status: S2 → S3');
+  await expect(block.getByTestId('what-changed-more')).toHaveText('+2 more');
+  expect((await block.getAttribute('title'))?.split('\n')).toHaveLength(7);
+
+  // The long description is cut on one line; its author and time stay visible.
+  const line = await lines.nth(0).boundingBox();
+  const status = await lines.nth(1).boundingBox();
+  expect(line!.height).toBeCloseTo(status!.height, 0);
+  const meta = lines.nth(0).getByTestId('what-changed-meta');
+  await expect(meta).toBeInViewport({ ratio: 1 });
+  await expect(meta).toHaveText(/^· Grace Sample · .+/);
+
+  // Other cells stay on the first line of the row.
+  const row = page.getByTestId('row-ALPHA-2');
+  const summary = await row.getByText('Write release notes', { exact: true }).boundingBox();
+  const statusCell = await row.getByText('To Do', { exact: true }).boundingBox();
+  expect(Math.abs(statusCell!.y - summary!.y)).toBeLessThan(summary!.height / 2);
+
+  // In a narrow column the value keeps some characters; author and time are cut too.
+  await page.setViewportSize({ width: 640, height: 800 });
+  const text = await lines.nth(0).getByTestId('what-changed-text').boundingBox();
+  const cell = await lines.nth(0).boundingBox();
+  expect(text!.width).toBeGreaterThan(20);
+  expect(text!.x + text!.width).toBeLessThanOrEqual(cell!.x + cell!.width + 1);
 });
 
 test('the row × dismisses without selecting or opening the row', async ({ page }) => {

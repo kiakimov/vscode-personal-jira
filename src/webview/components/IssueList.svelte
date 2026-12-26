@@ -521,6 +521,7 @@
 {:else if compact}
   <div
     class="compact"
+    class:updates={app.isUpdated}
     style:--list-font={listFont}
     role="grid"
     aria-multiselectable="true"
@@ -562,19 +563,15 @@
           />
         </span>
         <span role="gridcell" class="cell-key">{@render keyCell(row)}</span>
-        <span
-          role="gridcell"
-          class="cell-summary"
-          class:unread={row.update?.unread}
-          title={row.issue.summary}
-        >
-          {row.issue.unavailable ? '' : row.issue.summary}
-        </span>
-        {#if app.isUpdated && row.update}
-          <span role="gridcell" class="cell-change">
-            <ChangeLine update={row.update} issueKey={row.issue.key} />
+        <!-- In Notifications the changes are listed under the summary. -->
+        <span role="gridcell" class="cell-summary">
+          <span class="summary-text" class:unread={row.update?.unread} title={row.issue.summary}>
+            {row.issue.unavailable ? '' : row.issue.summary}
           </span>
-        {/if}
+          {#if app.isUpdated && row.update}
+            <ChangeLine update={row.update} issueKey={row.issue.key} />
+          {/if}
+        </span>
         {#if chips.length}
           <span role="gridcell" class="cell-lists"><RowChips placements={chips} /></span>
         {/if}
@@ -594,6 +591,7 @@
 {:else}
   <table
     class="table"
+    class:updates={app.isUpdated}
     style:--list-font={listFont}
     role="grid"
     aria-multiselectable="true"
@@ -815,6 +813,11 @@
     white-space: nowrap;
   }
 
+  /* Notifications rows grow with their change lines; the other cells stay on the first line. */
+  .table.updates td {
+    vertical-align: top;
+  }
+
   .row {
     cursor: default;
     outline: none;
@@ -933,6 +936,11 @@
     padding: 0 12px 0 4px;
   }
 
+  .compact.updates .row {
+    align-items: flex-start;
+    padding-block: 4px;
+  }
+
   .compact .cell-key {
     flex: none;
   }
@@ -958,16 +966,16 @@
 
   .compact .cell-summary {
     flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .compact .summary-text {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .compact .cell-change {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 40%;
   }
 
   .col-dismiss {
